@@ -28,11 +28,14 @@ class ProviderIssue:
     operation: str
     error: SafeErrorEnvelope
     retry_at: float | None = None
+    request: dict | None = None
 
     def to_dict(self):
         value = {'reason': self.reason, 'operation': self.operation, 'error': self.error.to_dict()}
         if self.retry_at is not None:
             value['retry_at'] = self.retry_at
+        if self.request is not None:
+            value['request'] = self.request
         return value
 
 
@@ -121,7 +124,7 @@ def _remote_provider(args, kwargs):
         getattr(args[0], 'service', None) if args else None, 'provider')
 
 
-def provider_boundary(*, provider=None, operation=None):
+def provider_boundary(*, provider=None, operation=None, request=None):
     """Record exhausted transport/parse failures, never intermediate attempts."""
     def decorate(call):
         @wraps(call)
@@ -131,7 +134,14 @@ def provider_boundary(*, provider=None, operation=None):
             try:
                 return call(*args, **kwargs)
             except Exception as error:
-                record(error, _provider.get())
+                issue = record(error, _provider.get())
+                if issue is not None and request is not None:
+                    from dataclasses import replace
+                    descriptor = request(*args, **kwargs)
+                    if descriptor:
+                        issue = replace(issue, request=descriptor)
+                        error._msc_provider_issue = issue
+                        restore({issue.error.correlation_id: (issue, False)})
                 raise
             finally:
                 _operation.reset(operation_token)
@@ -159,6 +169,9 @@ def collect_provider_issues(item):
             if not recovered:
                 unresolved.append(issue)
         if unresolved:
+            if any(issue.request for issue in unresolved):
+                item.preparation.append({'operation':'provider_issue_summary', 'completeness':item.completeness,
+                    'status':item.status, 'unresolved':[issue.error.correlation_id for issue in unresolved]})
             if item.execution == 'succeeded':
                 item.completeness = item.status = 'partial'
             if item.error is not None and item.error.error_type == 'InputError' and any(

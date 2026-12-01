@@ -5064,6 +5064,17 @@ declarations retain their scope when several assays share a sample. Semantic
 paths carry exact JSON pointers; evidence is never borrowed from another sample
 or run, and unrelated assay types do not acquire sequencing requirements.
 
+The index uses `meta_standards_converter.metadata.assay_identity.native_index`
+and `meta_standards_converter.metadata.assay_identity.binding`. Source screening
+uses `meta_standards_converter.metadata.species.screen`,
+`meta_standards_converter.metadata.species.package_evidence`,
+`meta_standards_converter.metadata.species.sdrf_evidence`,
+`meta_standards_converter.metadata.species.animal` and
+`meta_standards_converter.metadata.species.fingerprint`.
+`meta_standards_converter.sources.insdc.file_report_request` records the
+accession and fields used in a failed ENA lookup. `Converter.retry_ena_file_report`
+validates run IDs and aligned URL, MD5 and size columns on replay.
+
 Each package indexes its paths by owning sample and run once. An explicit run
 accession or a unique stored scan alias can bind a path. An alias requires a
 matching experiment accession. Conflicting identities or FASTQ evidence leave

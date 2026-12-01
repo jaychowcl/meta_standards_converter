@@ -154,6 +154,12 @@ class Converter:
         from ...metadata.species import screen
         return screen(self, accession, required_sample_taxon, resource_profile)
 
+    def retry_ena_file_report(self, descriptor, runs, *, resource_profile="standard"):
+        """Retrieve verified file metadata for one previously recorded ENA operation."""
+        from ...sources.insdc import INSDCWebfetcher
+        source = self.services.get('insdc_fetcher') or INSDCWebfetcher(resource_profile=resource_profile)
+        return source.retry_file_report(descriptor, runs)
+
     def _detect(self, source, context):
         matches = [
             handler.kind

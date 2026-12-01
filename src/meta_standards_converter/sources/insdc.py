@@ -25,6 +25,15 @@ from meta_standards_converter.runtime_contracts import get_resource_profile
 from meta_standards_converter.xml_safety import parse_xml, read_limited_response
 
 
+ENA_FILE_FIELDS = ('run_accession', 'fastq_ftp', 'fastq_md5', 'fastq_bytes')
+
+
+def file_report_request(accession):
+    if not isinstance(accession, str) or not re.fullmatch(r'[SED]R[RXSP]\d+|PRJ(?:NA|EB|DB)\d+', accession):
+        return None
+    return {'operation':'ena_file_report', 'accession':accession, 'result':'read_run', 'fields':list(ENA_FILE_FIELDS)}
+
+
 class INSDCWebfetcher():
 
     def metrics(self):
@@ -170,13 +179,13 @@ class INSDCWebfetcher():
                     return value
         return None
 
-    @provider_boundary(provider='ena', operation='run_inventory')
+    @provider_boundary(provider='ena', operation='run_inventory', request=lambda self, accession: file_report_request(accession))
     def fetch_ena_file_report(self, accession: str) -> list:
         url = "https://www.ebi.ac.uk/ena/portal/api/filereport"
         params = {
             "accession": accession,
             "result": "read_run",
-            "fields": "run_accession,fastq_ftp,fastq_md5,fastq_bytes",
+            "fields": ",".join(ENA_FILE_FIELDS),
             "format": "json",
         }
         response = self.ena_requester.get(url, params=params)
@@ -217,6 +226,35 @@ class INSDCWebfetcher():
                 "bytes": bytes_values[index] if index < len(bytes_values) else None,
             })
         return fastqs
+
+    def retry_file_report(self, descriptor, expected_runs):
+        """Verify a single file report against the originating lookup's run identities."""
+        expected = set(expected_runs)
+        if not expected or descriptor != file_report_request(descriptor.get('accession')):
+            raise ValueError("Invalid ENA file-report request")
+        rows = self.fetch_ena_file_report(descriptor['accession'])
+        result = {}
+        for row in rows:
+            if not isinstance(row, dict) or row.get('run_accession') not in expected:
+                continue
+            run = row['run_accession']
+            values = [str(row.get(field) or '').split(';') for field in ENA_FILE_FIELDS[1:]]
+            urls, digests, sizes = values
+            if (len(digests) != len(urls) or len(sizes) != len(urls) or not all(urls)
+                    or not all(re.fullmatch(r'[a-fA-F0-9]{32}', v) for v in digests)
+                    or not all(v.isdecimal() for v in sizes)):
+                raise ValueError("Incomplete or conflicting ENA file columns")
+            files = self._parse_ena_fastq_report(row)
+            if (len({f['uri'] for f in files}) != len(files) or
+                    any(urlparse(f['uri']).scheme not in {'ftp','https','http'} or
+                        not urlparse(f['uri']).hostname for f in files)):
+                raise ValueError("Invalid ENA file evidence")
+            if run in result and result[run] != files:
+                raise ValueError("Conflicting ENA run records")
+            result[run] = files
+        if result.keys() != expected:
+            raise ValueError("ENA file report omits affected runs")
+        return result
 
     def _parse_sra_library(self, experiment: ET.Element) -> dict:
         library = experiment.find(".//LIBRARY_DESCRIPTOR") if experiment is not None else None

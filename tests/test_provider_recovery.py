@@ -131,6 +131,9 @@ def test_optional_ena_file_failure_retains_native_fallback_and_reason():
         assert INSDCWebfetcher(ena_requester=Requester()).fetch_ena_fastq_files('SRP1') == {}
     assert item.completeness == 'partial'
     assert issues(item)[0]['operation'] == 'run_inventory'
+    assert issues(item)[0]['request'] == {
+        'operation':'ena_file_report','accession':'SRP1','result':'read_run',
+        'fields':['run_accession','fastq_ftp','fastq_md5','fastq_bytes']}
 
 
 def test_biostudies_wrapped_parse_failure_keeps_cause(monkeypatch):
@@ -222,3 +225,22 @@ def test_provider_failure_accepts_requests_parameter_forms_without_leaking_them(
     assert issues(item)[0]['error']['provider'] == 'pubmed'
     assert 'test-secret' not in str(issues(item))
     assert 'private transport detail' not in str(issues(item))
+
+@pytest.mark.parametrize('bad', [None,'missing','digest','size','duplicate'])
+def test_replay_calls_one_file_report_and_validates_affected_rows(bad):
+    from unittest.mock import Mock
+    from meta_standards_converter.sources.insdc import INSDCWebfetcher, file_report_request
+    source = INSDCWebfetcher()
+    row = dict(run_accession='SRR1', fastq_ftp='ftp.sra.ebi.ac.uk/vol1/fastq/1.fq.gz', fastq_md5='a'*32, fastq_bytes='17')
+    responses = [row]
+    if bad == 'missing': responses = []
+    if bad == 'digest': row['fastq_md5'] = 'unknown'
+    if bad == 'size': row['fastq_bytes'] = '17;18'
+    if bad == 'duplicate': responses.append(dict(row,fastq_md5='b'*32))
+    source.fetch_ena_file_report = Mock(return_value=responses)
+    if bad:
+        with pytest.raises(ValueError): source.retry_file_report(file_report_request('SRX1'),['SRR1'])
+    else:
+        files = source.retry_file_report(file_report_request('SRX1'),['SRR1'])['SRR1']
+        assert files[0]['md5'] == 'a'*32 and files[0]['bytes'] == '17'
+    source.fetch_ena_file_report.assert_called_once_with('SRX1')

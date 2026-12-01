@@ -279,6 +279,7 @@ class MINiMLEnricher:
                     returned = retrieve_once(("runs", id(self.insdc_fetcher), accession),
                         lambda: self.insdc_fetcher.fetch_sra_runs(accession=accession), session=session)
                     fetched.extend(returned)
+                    outcome['returned_runs'] = sorted({row['run'] for row in returned if row.get('run')})
                     complete = all(all(run.get(k) for k in ('run', 'library_strategy', 'library_source',
                         'library_selection', 'library_layout', 'instrument_model', 'fastq_files')) for run in returned)
                     outcome['status'] = 'not_found' if not returned else 'complete' if complete else 'incomplete'
