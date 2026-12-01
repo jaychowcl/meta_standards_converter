@@ -95,13 +95,18 @@ class _Assessment:
             r.get('operation') == 'run_metadata' and r.get('reason') == 'disabled' for r in self.preparation)
         self.protocols = {p['name']: p for p in self.series.get('protocols', [])}
         self.paths = defaultdict(list)
+        self.scan_paths = defaultdict(list)
         self.step_locations = {}
         for i, path in enumerate(self.series.get('assay_paths', [])):
             self.step_locations.update({id(s): f'/series/assay_paths/{i}/steps/{j}'
                                         for j, s in enumerate(path['steps'])})
             owners = {s['sample_ref'] for s in path['steps'] if s.get('sample_ref')}
             if len(owners) == 1:
-                self.paths[next(iter(owners))].append(path)
+                owner = next(iter(owners))
+                self.paths[owner].append(path)
+                experiments = frozenset(s.get('name') for s in path['steps'] if s.get('kind') == 'assay')
+                for scan in {s.get('name') for s in path['steps'] if s.get('kind') == 'scan'}:
+                    self.scan_paths[owner, scan].append((path, experiments))
         self.platforms = {p.get('iid'): p for p in data.get('platform', [])}
 
     def add(self, field, reason, path, kind, identity, *, action=None, lookup_status=None, lookup=None):
@@ -256,12 +261,13 @@ class _Assessment:
                     self.check(value.get('value'), field, location, kind, identity)
 
     def scoped_steps(self, sample, run=None):
-        paths = self.paths.get(sample.get('iid'), ())
-        if run is not None:
-            paths = [p for p in paths if any(s.get('kind') == 'scan' and s.get('name') == run.get('run')
-                                             for s in p['steps']) and
-                     (not run.get('experiment') or any(s.get('kind') == 'assay' and s.get('name') == run['experiment']
-                                                       for s in p['steps']))]
+        owner = sample.get('iid')
+        if run is None:
+            paths = self.paths.get(owner, ())
+        else:
+            experiment = run.get('experiment')
+            paths = (path for path, experiments in self.scan_paths.get((owner, run.get('run')), ())
+                     if not experiment or experiment in experiments)
         return [s for p in paths for s in p['steps']]
 
     def protocol_text(self, steps, category):
