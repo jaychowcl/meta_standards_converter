@@ -5074,6 +5074,11 @@ uses `meta_standards_converter.metadata.species.screen`,
 `meta_standards_converter.sources.insdc.file_report_request` records the
 accession and fields used in a failed ENA lookup. `Converter.retry_ena_file_report`
 validates run IDs and aligned URL, MD5 and size columns on replay.
+The optional `meta_standards_converter.provider_issues.file_report_recording`
+callback receives requests before transport. The enrichment layer binds the
+study and sample with `meta_standards_converter.provider_issues.file_report_sample`.
+`meta_standards_converter.provider_issues.record_file_intent` supplies the run
+IDs from the corresponding SRA experiment response.
 
 Each package indexes its paths by owning sample and run once. An explicit run
 accession or a unique stored scan alias can bind a path. An alias requires a

@@ -249,6 +249,9 @@ class MINiMLEnricher:
 
     @provider_boundary(provider='sra', operation='run_inventory')
     def enrich_sra(self, data: dict, *, session=None) -> dict:
+        from ..provider_issues import file_report_sample
+        from ..magetab.technology import series_identity
+        study = series_identity(data)
         samples = self._as_list(data.get("sample"))
         for index, sample in enumerate(samples):
             progress(index, len(samples), "samples")
@@ -276,8 +279,9 @@ class MINiMLEnricher:
                            'location': f'/sample/{index}/sra_accession',
                            'message': None, 'correlation_id': None}
                 try:
-                    returned = retrieve_once(("runs", id(self.insdc_fetcher), accession),
-                        lambda: self.insdc_fetcher.fetch_sra_runs(accession=accession), session=session)
+                    with file_report_sample(study, sample.get('iid')):
+                        returned = retrieve_once(("runs", id(self.insdc_fetcher), accession),
+                            lambda: self.insdc_fetcher.fetch_sra_runs(accession=accession), session=session)
                     fetched.extend(returned)
                     outcome['returned_runs'] = sorted({row['run'] for row in returned if row.get('run')})
                     complete = all(all(run.get(k) for k in ('run', 'library_strategy', 'library_source',

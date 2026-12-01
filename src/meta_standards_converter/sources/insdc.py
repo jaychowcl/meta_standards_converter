@@ -117,6 +117,9 @@ class INSDCWebfetcher():
 
     def fetch_sra_runs(self, accession: str) -> list:
         root = (self.client or self).fetch_sra_xml(nrx=accession)
+        from ..provider_issues import record_file_intent
+        record_file_intent(file_report_request(accession), (self._element_accession(node=run)
+                           for run in root.iterfind('.//EXPERIMENT_PACKAGE/RUN_SET/RUN')))
         ena_fastqs_by_run = self.fetch_ena_fastq_files(accession=accession)
 
         records = []

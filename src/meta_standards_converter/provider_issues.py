@@ -42,6 +42,32 @@ class ProviderIssue:
 _issues = ContextVar('msc_provider_issues', default=None)
 _operation = ContextVar('msc_provider_operation', default='metadata_retrieval')
 _provider = ContextVar('msc_issue_provider', default=None)
+_file_intents = ContextVar('msc_file_intents', default=None)
+_file_owner = ContextVar('msc_file_owner', default=None)
+
+
+@contextmanager
+def file_report_recording(sink):
+    token = _file_intents.set(sink)
+    try:
+        yield
+    finally:
+        _file_intents.reset(token)
+
+
+@contextmanager
+def file_report_sample(study, sample):
+    token = _file_owner.set((study, sample))
+    try:
+        yield
+    finally:
+        _file_owner.reset(token)
+
+
+def record_file_intent(descriptor, runs):
+    sink, owner = _file_intents.get(), _file_owner.get()
+    if sink is not None and owner and all(owner) and descriptor:
+        sink(descriptor, *owner, sorted(set(filter(None, runs))))
 
 
 def snapshot():
