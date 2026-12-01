@@ -149,6 +149,11 @@ class Converter:
         """Cumulative requests made by this converter, including failed calls."""
         return self._request_metrics
 
+    def screen_sample_taxon(self, accession, required_sample_taxon, *, resource_profile="standard"):
+        """Return a sample scope decision and an operation-local converter reusing its sources."""
+        from ...metadata.species import screen
+        return screen(self, accession, required_sample_taxon, resource_profile)
+
     def _detect(self, source, context):
         matches = [
             handler.kind

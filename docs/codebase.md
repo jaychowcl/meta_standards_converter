@@ -5041,6 +5041,14 @@ Internal telemetry helper inventory (converter API signatures are unchanged):
 <a id="curation-assessment"></a>
 ### Final metadata curation assessment
 
+Call `decision, prepared = converter.screen_sample_taxon(accession, 9606)`
+to screen GEO family members or ArrayExpress SDRF samples before preparation.
+Use `prepared.convert(...)` to reuse the parsed sources in the same operation.
+The decision records per-member coverage and source hashes. A complete family
+with one confidently identified animal species outside the requested taxon
+can be excluded. Mixed species, conflicting annotations and missing evidence
+proceed to conversion.
+
 `Converter._prepare` validates the prepared packages, then calls
 `meta_standards_converter.metadata.curation.assess_curation` once per package before destination rendering.
 The deterministic, network-free assessment reads a detached canonical mapping;
