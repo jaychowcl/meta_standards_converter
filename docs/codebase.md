@@ -5056,6 +5056,11 @@ declarations retain their scope when several assays share a sample. Semantic
 paths carry exact JSON pointers; evidence is never borrowed from another sample
 or run, and unrelated assay types do not acquire sequencing requirements.
 
+Each package indexes its paths by owning sample and run once. An explicit run
+accession or a unique stored scan alias can bind a path. An alias requires a
+matching experiment accession. Conflicting identities or FASTQ evidence leave
+the path unresolved. Separate read paths retain their original order.
+
 `meta_standards_converter.metadata.curation.missing_reason` distinguishes blank,
 unknown and legitimate supplied values without rewriting annotations.
 

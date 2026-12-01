@@ -97,6 +97,8 @@ class _Assessment:
         self.paths = defaultdict(list)
         self.scan_paths = defaultdict(list)
         self.step_locations = {}
+        from .assay_identity import binding, native_index
+        records, aliases = native_index(data.get('sample', ()))
         for i, path in enumerate(self.series.get('assay_paths', [])):
             self.step_locations.update({id(s): f'/series/assay_paths/{i}/steps/{j}'
                                         for j, s in enumerate(path['steps'])})
@@ -104,8 +106,7 @@ class _Assessment:
             if len(owners) == 1:
                 owner = next(iter(owners))
                 self.paths[owner].append(path)
-                experiments = frozenset(s.get('name') for s in path['steps'] if s.get('kind') == 'assay')
-                for scan in {s.get('name') for s in path['steps'] if s.get('kind') == 'scan'}:
+                for scan, experiments in binding(owner, path['steps'], records, aliases):
                     self.scan_paths[owner, scan].append((path, experiments))
         self.platforms = {p.get('iid'): p for p in data.get('platform', [])}
 
