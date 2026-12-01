@@ -84,3 +84,13 @@ def test_explicit_run_comment_binds_and_proven_run_has_no_missing_run_warning():
     assert audit.scoped_steps(sample, run) == p["steps"]
     audit.assays(sample, {}, "/sample/0", "/sample/0/channel/0", "GSM1", p["steps"])
     assert all(d.curation.field != "run.identifier" for d in audit.result)
+
+
+def test_multiple_channels_share_resolved_run_groups():
+    from unittest.mock import patch
+    run = native()
+    audit, sample = assessment([linked('ftp://x/1')], [run])
+    sample['channel'] = [{},{}]
+    with patch.object(audit,'scoped_steps',wraps=audit.scoped_steps) as lookup:
+        audit.sample(sample,0)
+    assert len([c for c in lookup.call_args_list if len(c.args)==2]) == 1

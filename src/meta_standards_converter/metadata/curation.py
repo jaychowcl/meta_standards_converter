@@ -288,6 +288,7 @@ class _Assessment:
                    if not v.get('sample_ref') or identity in {r.get('ref') for r in v['sample_ref']}]
         factor_names = {_slug(f) for f in factors if f}
         biological = [s for s in steps if s.get('kind') in {'source', 'sample'}]
+        scopes = self._assay_scopes(sample, base, str(identity), steps)
         for ci, channel in enumerate(sample.get('channel') or [{}]):
             cp = base + f'/channel/{ci}' if sample.get('channel') else base + '/channel'
             entity = str(identity)
@@ -328,7 +329,7 @@ class _Assessment:
                 ('collection', self.protocol_text(steps, 'collection') + [channel.get('sample_collection_protocol')], cp),
                 ('extraction', self.protocol_text(steps, 'extraction') + [channel.get('extract_protocol')], cp + '/extract_protocol')):
                 self.check(values, 'protocol.' + category, location, 'sample', entity)
-            self.assays(sample, channel, base, cp, entity, steps)
+            self.assays(sample, channel, base, cp, entity, steps, scopes=scopes)
 
     @staticmethod
     def processed(entity, steps):
@@ -338,12 +339,8 @@ class _Assessment:
                 or any(classify_file(str(_value(v))) == 'matrix_or_derived'
                        for v in entity.get('supplementary_data', [])))
 
-    def assays(self, sample, channel, base, cp, identity, steps):
-        from ..magetab.technology import resolve_technology
-        from ..magetab.chemistry import resolve_chemistry
-        from ..magetab.sdrf.handlers.base import classify_file
+    def _assay_scopes(self, sample, base, identity, steps):
         runs = sample.get('sra_run') or []
-        platform = self.platforms.get((sample.get('platform_ref') or {}).get('ref'), {})
         scopes = [(run, base + f'/sra_run/{i}', f'{identity}/run[{run.get("run") or i}]',
                    'run', self.scoped_steps(sample, run), False) for i, run in enumerate(runs)]
         covered = {id(s) for _, _, _, _, group, _ in scopes for s in group}
@@ -357,6 +354,15 @@ class _Assessment:
                                'assay', path['steps'], True))
         if not scopes:
             scopes = [(None, base, identity, 'sample', steps, False)]
+        return scopes
+
+    def assays(self, sample, channel, base, cp, identity, steps, *, scopes=None):
+        from ..magetab.technology import resolve_technology
+        from ..magetab.chemistry import resolve_chemistry
+        from ..magetab.sdrf.handlers.base import classify_file
+        platform = self.platforms.get((sample.get('platform_ref') or {}).get('ref'), {})
+        if scopes is None:
+            scopes = self._assay_scopes(sample, base, identity, steps)
         for run, rp, entity, kind, scoped, native in scopes:
             decision = resolve_technology(sample, channel, run, data=self.data)
             handler = decision.handler
