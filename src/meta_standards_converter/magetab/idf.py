@@ -359,27 +359,9 @@ class IDFConstructor():
         """
         Extracts person information from MINiML JSON using JSONHandler.
         """
-        from .people import contributors, unique_people, identity_evidence, contact_facts, render_contact
-        organizations = {o['iid']: o for o in data.get('organization', [])}
+        from .people import displayed_people
         rows = {key: [] for key in ("Last Name", "First Name", "Mid Initials", "Email", "Phone", "Fax", "Address", "Affiliation", "Roles", "Roles Term Source Ref", "Roles Term Accession Number")}
-        columns = []
-        for c in contributors(data):
-            org = organizations.get(c.get('organization_ref', {}).get('ref'), {})
-            facts = contact_facts(c, org)
-            values = {'Last Name': c.get('person', {}).get('last'), 'First Name': c.get('person', {}).get('first'),
-                      'Mid Initials': c.get('person', {}).get('middle'), '_contact': facts,
-                      **render_contact(facts)}
-            for field in ('Email', 'Phone', 'Fax'): values[field] = c.get(field.lower())
-            secondary = c.get('extensions', {}).get('secondary_email')
-            if secondary:
-                values['Email'] = ';'.join(dict.fromkeys(v for v in (values['Email'], secondary) if v))
-            import json
-            values['_facts'] = json.dumps({'web_link': c.get('web_link'), 'extensions': c.get('extensions')}, sort_keys=True)
-            for label, key in [('Roles','value'), ('Roles Term Source Ref','term_source_ref'), ('Roles Term Accession Number','term_accession_number')]:
-                values[label] = ';'.join(str(r.get(key) or '') for r in c.get('roles', [])) or None
-            values['_identity'] = identity_evidence(c)
-            columns.append(values)
-        for values in unique_people(columns):
+        for values in displayed_people(data):
             for key in rows: rows[key].append(values.get(key))
         return [['Person ' + key, *values] for key, values in rows.items()]
 

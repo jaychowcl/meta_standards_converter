@@ -211,6 +211,22 @@ describes the curator step. For an absent field, the pointer identifies its
 expected field or containing metadata group. Available lookup context is additive.
 `--report-json -` keeps stdout JSON-only; human output stays on stderr.
 
+When `curation_publication_candidate` appears, follow its JSON pointer to the
+study-level literature record. Check the title, identifiers and byline against
+the study. To confirm the paper, copy its hydrated publication object into
+`series.pubmed_publication` in a reviewed JSON copy. Export that copy to populate
+the IDF publication fields together. Sample- and run-level citations keep their
+original scope.
+
+`curation_probable_duplicate` lists the contributor IDs behind two displayed
+contacts with compatible names, institutions and details. Once their identity is
+confirmed, keep the source records and add the other contributor IDs to one of
+the records under `extensions.msc_identity.same_as`. For example, a reference
+to the declared contributor `contact-2` looks like
+`{"extensions":{"msc_identity":{"same_as":[{"ref":"contact-2"}]}}}`.
+Use the actual package-local IDs from the report. On export MSC checks the facts
+of every connected contact before combining their IDF Person columns.
+
 ## Forcing a platform
 
 List available handlers:

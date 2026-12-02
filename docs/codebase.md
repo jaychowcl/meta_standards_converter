@@ -5042,6 +5042,15 @@ Internal telemetry helper inventory (converter API signatures are unchanged):
 <a id="curation-assessment"></a>
 ### Final metadata curation assessment
 
+Study literature cross-references with identifiers and no direct citation produce
+one `curation_publication_candidate` per distinct paper. The assessment also
+checks the IDF display contacts for compatible richer/sparser pairs and reports
+their package-local contributor IDs in `curation_probable_duplicate`. Curators
+can confirm either relationship in a saved package. The JSON report includes
+`curation.review` with publication identifiers, title and source, or with the
+two groups of contributor IDs. The [curator checklist](curators-guide.md#curation-warnings)
+describes the fields and the review procedure.
+
 `Converter._prepare` validates the prepared packages, then calls
 `meta_standards_converter.metadata.curation.assess_curation` once per package before destination rendering.
 The deterministic, network-free assessment reads a detached canonical mapping;
@@ -5851,6 +5860,8 @@ Native semantic helpers (internal implementation contracts):
 - `meta_standards_converter.miniml.archive_results.comparison_view`
 - `meta_standards_converter.magetab.people.contributors`
 - `meta_standards_converter.magetab.people.unique_people`
+- `meta_standards_converter.magetab.people.displayed_people` selects eligible IDF columns and tracks their source contributor IDs.
+- `meta_standards_converter.magetab.people.probable_duplicates` checks those columns for pairs requiring confirmation.
 - `meta_standards_converter.magetab.native_file_selection.sample_aliases` establishes unique sample owners for repository accessions.
 - `meta_standards_converter.magetab.native_file_selection.take_source_aliases` separates verified alternate source names while grouping acquisitions and restores their evidence on export.
 - `meta_standards_converter.magetab.native_file_selection.acquisition_layout` and `meta_standards_converter.magetab.native_file_selection.read_slot` identify the supplied layout and distinguish mates, lanes and index reads.
@@ -5861,7 +5872,7 @@ Native semantic helpers (internal implementation contracts):
 - `meta_standards_converter.magetab.native_file_selection.prune_empty_file_columns`
 - `meta_standards_converter.metadata.archive_workflows.mark_file_origins`
 
-IDF people are selected through study/sample/protocol associations (including inline sample contacts); platform-only contacts and the explicitly identified GEO repository service contact are excluded. Legacy unscoped root people remain eligible. Export columns coalesce identical facts and only unambiguously compatible named contacts with a matching non-generic email. Departments/laboratories and secondary emails remain visible; opaque facts, conflicting affiliations and source contributor occurrences are preserved. Protocol export recognizes the library-construction and treatment type aliases, but sparse definitions cannot choose between conflicting hardware, ontology or registered accessions. Definition consolidation never deletes distinct applications. In generated native material paths only, an exact compound extraction/library description reuses the single plain native library application bound to the same experiment and run. The generated Extract follows that application; authored procedure order, decorated applications, ambiguous bindings and authored material workflows are preserved. Both supplied type-specific definitions remain declared.
+IDF people are selected through study/sample/protocol associations (including inline sample contacts); platform-only contacts and the explicitly identified GEO repository service contact are excluded. Legacy unscoped root people remain eligible. Export columns coalesce identical facts. A matching non-generic email or a reviewed package-local contributor reference can also join contacts when every member has compatible personal identifiers and contact details. Departments/laboratories and secondary emails remain visible; opaque facts, conflicting affiliations and source contributor occurrences are preserved. Protocol export recognizes the library-construction and treatment type aliases, but sparse definitions cannot choose between conflicting hardware, ontology or registered accessions. Definition consolidation never deletes distinct applications. In generated native material paths only, an exact compound extraction/library description reuses the single plain native library application bound to the same experiment and run. The generated Extract follows that application; authored procedure order, decorated applications, ambiguous bindings and authored material workflows are preserved. Both supplied type-specific definitions remain declared.
 
 Native read-file presentation selects one complete source set per explicitly matching acquisition: ArrayExpress, GEO, native generated, then submitted reads. Enrichment labels file records with `link.repository` and `link.source_accession`; these string fields identify the file record source, not a per-field provenance ledger. Legacy structured values remain opaque annotations and cannot participate in source ranking. Known missing locations or explicit mate/index/lane roles prevent preferred subsets from replacing complete alternatives. Saved records without origin retain a conservative unlabelled-set fallback. Different same-priority sources and genuinely different processing branches remain separate. The detailed view retains the run-wide archive inventory. The curator view checks each inventory occurrence against the selected reads of its workflow. Both operate on a detached export copy. See [SDRF views](curators-guide.md#magetab-curator-view).
 

@@ -104,20 +104,21 @@ class _Assessment:
                 self.paths[next(iter(owners))].append(path)
         self.platforms = {p.get('iid'): p for p in data.get('platform', [])}
 
-    def add(self, field, reason, path, kind, identity, *, action=None, lookup_status=None, lookup=None):
+    def add(self, field, reason, path, kind, identity, *, action=None, lookup_status=None, lookup=None,
+            message=None, review=None):
         key = (field, reason, path, kind, identity)
         if key in self.seen:
             return
         self.seen.add(key)
         label = field.split('.', 1)[-1].replace('_', ' ')
-        message = f'{label} {reason.replace("_", " ")}'
+        message = message or f'{label} {reason.replace("_", " ")}'
         action = action or f'Supply verified {label} metadata or confirm it is not applicable.'
         if lookup_status == 'disabled':
             action += ' Relevant enrichment was disabled; enable it to attempt retrieval.'
         lookup = lookup or {}
         context = CurationContext(self.dataset_id, kind, str(identity), field, reason,
             self.package_index, lookup.get('status', lookup_status), lookup.get('provider'),
-            lookup.get('identifier'), lookup.get('identifier_kind'))
+            lookup.get('identifier'), lookup.get('identifier_kind'), review=review)
         self.result.append(Diagnostic('curation_' + reason, message, 'curation', 'warning',
             action=action, provider=lookup.get('provider', self.provider), operation='curation_assessment',
             location=path, curation=context))
@@ -163,6 +164,7 @@ class _Assessment:
                     pub = value if isinstance(value, Mapping) else citation_identifier('url', value)
                     pubs.append((pub, f'{path}/citation/{i}', isinstance(value, Mapping), identity))
         has_direct_citation = bool(pubs)
+        candidates = []
         for i, relation in enumerate(entity.get('relation', [])):
             pub = relation.get('publication')
             if not isinstance(pub, Mapping):
@@ -170,15 +172,33 @@ class _Assessment:
             if not pub:
                 continue
             ids = publication_identity(pub)
-            scope = next((relation[k] for k in ('experiment_ref', 'analysis_ref', 'assembly_ref') if relation.get(k)), identity)
+            scope = next((relation[k] for k in ('sample_ref', 'run_ref', 'experiment_ref', 'analysis_ref', 'assembly_ref')
+                          if relation.get(k)), identity)
             if scope == identity and ids and (tuple(ids.items()) in known or
                     ids.get('pubmed_id') and ids['pubmed_id'] in pmids):
                 continue
             supplied = isinstance(relation.get('publication'), Mapping)
             pubs.append((pub, f'{path}/relation/{i}/' + ('publication' if supplied else 'target'), supplied, scope))
-            if scope == identity:
+            if scope == identity and relation.get('type') == 'literature cross-reference':
+                if ids:
+                    candidates.append((ids, pub, pubs[-1][1], relation.get('reference_source')))
+            elif scope == identity:
                 has_direct_citation = True
-        if required and not has_direct_citation:
+        if required and not has_direct_citation and candidates:
+            # The most complete occurrence supplies the location and bibliographic details.
+            seen = []
+            for ids, pub, location, source in sorted(candidates, key=lambda c: (len(c[0]), bool(c[1].get('title'))), reverse=True):
+                if any(ids.keys() & other.keys() and all(ids[k] == other[k] for k in ids.keys() & other.keys())
+                       for other in seen):
+                    continue
+                seen.append(ids)
+                labels = {'pubmed_id': 'PMID', 'doi': 'DOI', 'pmcid': 'PMCID'}
+                identifiers = ', '.join(f'{labels[key]} {value}' for key, value in ids.items())
+                self.add('publication.citation', 'publication_candidate', location, kind, identity,
+                         message=f'{source or "External literature"}: {identifiers}. {pub.get("title") or ""}'.strip(),
+                         review={'identifiers': ids, 'title': pub.get('title'), 'source': source},
+                         action='Check whether this paper describes the study. Add a confirmed record to series.pubmed_publication.')
+        elif required and not has_direct_citation:
             self.check(None, 'publication.citation', path + '/pubmed_publication', kind, identity,
                 action='Check the source for a linked paper or confirm that no publication is available.',
                 lookup_status='disabled' if self.publications_disabled else None)
@@ -217,6 +237,13 @@ class _Assessment:
             people += [definitions.get(ref.get('ref'), {}) for ref in series.get(singular + '_ref', [])]
             information = [{k: v for k, v in p.items() if k not in {'iid', 'extensions', 'status'}} for p in people]
             self.check(information, 'study.' + field, '/series/' + singular, 'study', identity)
+        from ..magetab.people import probable_duplicates
+        for left, right in probable_duplicates(self.data):
+            self.add('contact.identity', 'probable_duplicate', '/contributor', 'contact',
+                     min(left['_members'] | right['_members']),
+                     message=f"{left['First Name']} {left['Last Name']} ({left['Affiliation']})",
+                     review={'contributor_groups': [sorted(person['_members']) for person in (left, right)]},
+                     action='Confirm the identities before linking the contributor IDs in extensions.msc_identity.same_as.')
         self.publications(series, '/series', 'study', identity, required=True)
         self.companions(series, '/series', 'study', identity, skip=('pubmed_publication', 'relation', 'protocols', 'assay_paths'))
         for i, protocol in enumerate(series.get('protocols', [])):

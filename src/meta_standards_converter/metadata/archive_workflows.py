@@ -27,6 +27,21 @@ def remap_references(value, mappings):
                 remap_references(item, mappings)
 
 
+def _remap_contact_confirmations(contacts, contributor_ids):
+    """Keep reviewed references local to the package where they were asserted."""
+    for contributor in contacts:
+        identity = contributor.get('extensions', {}).get('msc_identity')
+        if not isinstance(identity, dict) or not isinstance(identity.get('same_as'), list):
+            continue
+        for entry in identity['same_as']:
+            if not isinstance(entry, dict) or not isinstance(entry.get('ref'), str) or entry.get('unresolved'):
+                continue
+            if entry['ref'] in contributor_ids:
+                entry['ref'] = contributor_ids[entry['ref']]
+            else:
+                entry['unresolved'] = True
+
+
 def _same_platform(left, right):
     """Use declared identities or explicit native instrument facts, never titles."""
     def norm(value):
@@ -87,6 +102,10 @@ def merge_declarations(data, extra, namespace):
             for key, value in incoming.items():
                 if value and not old.get(key):
                     old[key] = deepcopy(value)
+    base_contacts = data.get('contributor', [])
+    _remap_contact_confirmations(base_contacts, {c['iid']: c['iid'] for c in base_contacts})
+    incoming_contacts = extra.get('contributor', [])
+    _remap_contact_confirmations(incoming_contacts, {c['iid']: namespace + c['iid'] for c in incoming_contacts})
     for kind in ('organization', 'contributor', 'platform'):
         for incoming in extra.get(kind, []):
             iid = incoming['iid']

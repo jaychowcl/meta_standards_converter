@@ -481,7 +481,7 @@ Full flag and Python API details remain in the canonical routes below.
   title: Final metadata curation assessment
   anchor: curation-assessment
   purpose: Network-free final-package checklist, additive advisory diagnostics and lookup evidence without changing scientific output or conversion status.
-  keywords: curator warnings, missing metadata, reported_unknown, publication, PubMed, contacts, characteristics, factors, protocols, assays, run identifiers, lookup_no_match, CurationContext, report-json, verbose
+  keywords: curator warnings, missing metadata, reported_unknown, publication_candidate, PubMed, probable_duplicate, contacts, msc_identity.same_as, characteristics, factors, protocols, assays, run identifiers, lookup_no_match, CurationContext, report-json, verbose
   link: [Implementation](codebase.md#curation-assessment); [Checklist and CLI examples](curators-guide.md#curation-warnings)
 
 - id: operational-events-v1

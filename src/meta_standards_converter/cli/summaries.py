@@ -97,6 +97,13 @@ class _Groups:
                 yield '    Lookup: ' + '; '.join(f'{provider} {status}'.strip().replace('_', ' ')
                                                 for provider, status in lookup_states) + '.'
             chosen = values if self.detailed else values[:3]
+            if reason in {'publication_candidate', 'probable_duplicate'}:
+                for finding in chosen:
+                    yield f"    {finding['message']}"
+                    for group in finding['curation'].get('review', {}).get('contributor_groups', ()):
+                        shown = group if self.detailed else group[:3]
+                        more = f' (+{len(group) - len(shown)} in report)' if len(group) > len(shown) else ''
+                        yield '      Contributor IDs: ' + ', '.join(shown) + more
             heading = 'Locations' if self.detailed else 'Examples'
             examples = [f"{d['curation']['entity_id']} (package {d['curation'].get('package_index', 0)} {d['location']})" for d in chosen]
             yield f'    {heading}: ' + '; '.join(examples)

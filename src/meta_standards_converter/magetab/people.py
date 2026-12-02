@@ -135,10 +135,15 @@ def _persistent_ids(values):
     return result
 
 
-def identity_evidence(contributor):
+def identity_evidence(contributor, known=()):
     tokens = set()
     if contributor.get('iid'):
         tokens.add(('iid', contributor['iid']))
+    identity = contributor.get('extensions', {}).get('msc_identity')
+    if isinstance(identity, dict) and isinstance(identity.get('same_as'), list):
+        tokens.update(('iid', ref['ref']) for ref in identity['same_as']
+                      if isinstance(ref, dict) and not ref.get('unresolved')
+                      and isinstance(ref.get('ref'), str) and ref['ref'] in known)
     for accession in contributor.get('accession', []):
         if accession.get('database') and accession.get('value'):
             tokens.add(('accession', accession['database'], accession['value']))
@@ -166,7 +171,7 @@ def _compatible(a, b):
     if structured and not _contacts_compatible(a['_contact'], b['_contact']):
         return False
     for key in a.keys() | b.keys():
-        if key in {'_identity', '_contact'} or (structured and key in {'Affiliation', 'Address'}):
+        if key in {'_identity', '_members', '_contact'} or (structured and key in {'Affiliation', 'Address'}):
             continue
         if key == '_facts':
             if not _facts_compatible(json.loads(a.get(key) or '{}'), json.loads(b.get(key) or '{}')):
@@ -216,6 +221,7 @@ def unique_people(columns):
                 target.update(render_contact(target['_contact']))
             target.update({k:v for k,v in incoming.items() if v and not target.get(k)})
             target['_identity'] = set(target.get('_identity', ())) | set(incoming.get('_identity', ()))
+            target.setdefault('_members', set()).update(incoming.get('_members', ()))
             removed.add(i)
     result, seen = [], {}
     for i, values in enumerate(unique):
@@ -223,9 +229,62 @@ def unique_people(columns):
             continue
         persistent = tuple(sorted((kind, tuple(sorted(ids))) for kind, ids in _persistent_ids(values).items()))
         key = (persistent, tuple(sorted((k, v if k == '_facts' else _normal(v))
-                           for k, v in values.items() if k not in {'_identity', '_contact'})))
+                           for k, v in values.items() if k not in {'_identity', '_members', '_contact'})))
         previous = seen.setdefault(key, [])
         if not previous or not all(_compatible(other, values) for other in previous):
             result.append(values)
+        else:
+            previous[0].setdefault('_members', set()).update(values.get('_members', ()))
         previous.append(values)
     return result
+
+
+def displayed_people(data):
+    organizations = {o['iid']: o for o in data.get('organization', [])}
+    columns = []
+    records = contributors(data)
+    known = {c['iid'] for c in records if c.get('iid')}
+    for c in records:
+        org = organizations.get(c.get('organization_ref', {}).get('ref'), {})
+        facts = contact_facts(c, org)
+        values = {'Last Name': c.get('person', {}).get('last'), 'First Name': c.get('person', {}).get('first'),
+                  'Mid Initials': c.get('person', {}).get('middle'), '_contact': facts,
+                  **render_contact(facts)}
+        for field in ('Email', 'Phone', 'Fax'):
+            values[field] = c.get(field.lower())
+        secondary = c.get('extensions', {}).get('secondary_email')
+        if secondary:
+            values['Email'] = ';'.join(dict.fromkeys(v for v in (values['Email'], secondary) if v))
+        extensions = dict(c.get('extensions', {}))
+        if isinstance(extensions.get('msc_identity'), dict):
+            identity = {k: v for k, v in extensions.pop('msc_identity').items() if k != 'same_as'}
+            if identity:
+                extensions['msc_identity'] = identity
+        values['_facts'] = json.dumps({'web_link': c.get('web_link'), 'extensions': extensions or None}, sort_keys=True)
+        for label, key in [('Roles', 'value'), ('Roles Term Source Ref', 'term_source_ref'),
+                           ('Roles Term Accession Number', 'term_accession_number')]:
+            values[label] = ';'.join(str(r.get(key) or '') for r in c.get('roles', [])) or None
+        values['_identity'] = identity_evidence(c, known)
+        values['_members'] = {c['iid']} if c.get('iid') else set()
+        columns.append(values)
+    return unique_people(columns)
+
+
+def probable_duplicates(data):
+    """Report one unambiguous richer/sparser pair among the actual IDF columns."""
+    groups = {}
+    for person in displayed_people(data):
+        name = tuple(_normal(person.get(key)) for key in ('First Name', 'Last Name'))
+        institution = _normal(person['_contact'].get('organization'))
+        if all(name) and institution:
+            groups.setdefault((*name, institution), []).append(person)
+    for group in groups.values():
+        if len(group) != 2:
+            continue
+        left, right = group
+        if not (left['_members'] and right['_members'] and _compatible(left, right)):
+            continue
+        facts = ('Email', 'Phone', 'Fax', 'Address', 'Mid Initials', 'Roles', 'Affiliation')
+        a, b = ({k for k in facts if person.get(k)} for person in group)
+        if a < b or b < a:
+            yield left, right
