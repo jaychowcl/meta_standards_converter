@@ -296,6 +296,7 @@
         ],
         "sra_run": [
           {
+            "library_name": "PC_50",
             "instrument_platform": "ILLUMINA",
             "files": [
               {
@@ -1684,20 +1685,6 @@
                 {
                   "tag": "TITLE",
                   "text": "16S rRNA seq of Homo sapiens: prostate cancer patient rectal sample"
-                },
-                {
-                  "tag": "DESIGN",
-                  "children": [
-                    {
-                      "tag": "LIBRARY_DESCRIPTOR",
-                      "children": [
-                        {
-                          "tag": "LIBRARY_NAME",
-                          "text": "PC_50"
-                        }
-                      ]
-                    }
-                  ]
                 }
               ]
             }

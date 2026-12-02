@@ -18,6 +18,10 @@ publication links, canonical JSON and IDF/SDRF output from serial commit `893e27
 Its synthetic PubMed identifiers test experiment, project and sample ownership.
 It was generated without network access before the concurrency implementation;
 `test_sra_publication_concurrency.py` checks exact serial/concurrent equivalence.
+For experiment SRX7812918 the source library name `PC_50` now appears in
+`sra_run.library_name`. Older packages stored it in the residual
+`EXPERIMENT/DESIGN/LIBRARY_DESCRIPTOR/LIBRARY_NAME` element. Both formats
+supply the same library evidence to the IDF writer.
 The consolidated 3.1 fixture changed only `miniml_schema_version` from 3.0 to 3.1.
 Required-protocol completion adds one blank sample collection definition
 (`P-SRP250911-2`, `EFO_0005518`), its EFO declaration and one reference after each
