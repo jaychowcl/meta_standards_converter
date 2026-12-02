@@ -131,6 +131,28 @@ Verified related-study expansion is enabled by default, independently of enrichm
 Use `--no-expand-studies` to disable it. The guide's curator audience does not change
 the default `standard` enrichment preset.
 
+<a id="magetab-curator-view"></a>
+## Choosing the SDRF view
+
+`msc-convert SRP224376 --in-type sra_accession --out-type magetab --magetab-view curator --out magetabs`
+
+The default `detailed` view includes the file inventory. In both views MSC selects
+one complete primary read set for each verified acquisition. A peer source name
+linked to the same sample stays visible as evidence. Missing mates, lanes or index
+reads can change which set is selected. Distinct workflows stay separate.
+
+The `curator` view keeps the primary filename, URI and read identifiers. It hides
+the four FASTQ detail fields (format, role, bytes and MD5) and inventory records
+covered by the primary reads. A BAM with the only available link or a submitted
+index read with no primary counterpart remains visible. An optional characteristic
+whose value is `missing` becomes blank. Its column disappears only when every row
+is blank and it has no populated qualifier. Required characteristics, units,
+ontology annotations and specific reasons such as `not collected` are preserved.
+
+Use either view on a saved JSON package with `--enrichment off --no-expand-studies`
+to compare the same metadata. Python callers select the view through
+`Converter.convert(..., out_type="magetab", output_options={"magetab_view": "curator"})`.
+
 <a id="curation-warnings"></a>
 ## Finding metadata that needs curation
 

@@ -7,9 +7,11 @@
 # https://www.ebi.ac.uk/about/teams/functional-genomics/
 # =============================================================================
 """Submission presentation policies for explicitly bound native file inventories."""
+from collections import defaultdict
 from copy import deepcopy
 import json
 import logging
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -128,26 +130,118 @@ def _coalesced(values, combine):
     return result
 
 
-def primary_sets(groups, key, is_fastq, combine, archives, inventories=None):
-    inventories = inventories if inventories is not None else {i: v[2] for i, v in groups.items()}
+def sample_aliases(samples):
+    """Only unambiguous repository sample identifiers can qualify a source name."""
+    from ..metadata.archive_enrichment import entity_ids
+    owners = {}
+    for sample in samples:
+        for alias in entity_ids(sample, sample=True):
+            if alias.startswith(('SAM', 'SRS', 'ERS', 'DRS')):
+                owners.setdefault(alias, set()).add(sample['iid'])
+    return {alias: next(iter(ids)) for alias, ids in owners.items() if len(ids) == 1}
+
+
+def take_source_aliases(steps, owners):
+    """Separate verified peer-name annotations on the private grouping copy."""
+    aliases = []
+    for index, step in enumerate(steps):
+        if step['kind'] not in ('source', 'sample') or not step.get('sample_ref'):
+            continue
+        owner = step['sample_ref']
+        if owners.get(step.get('name')) != owner:
+            continue
+        kept = []
+        for comment in step.get('comments', []):
+            if (comment.get('name') in {'ENA source name', 'SRA source name'}
+                    and set(comment) == {'name', 'value'} and isinstance(comment['value'], str)
+                    and owners.get(comment['value']) == owner):
+                aliases.append((index, comment))
+            else:
+                kept.append(comment)
+        if kept:
+            step['comments'] = kept
+        else:
+            step.pop('comments', None)
+    return aliases
+
+
+_READ_NAME = re.compile(r'[._](?P<kind>[RI]?)(?P<index>[12])(?:_\d+)?(?:\.nc)?\.(?:fastq|fq)(?:\.gz)?(?:\.\d+)?$', re.I)
+
+
+def acquisition_layout(path):
+    values = {str(c['value']).upper() for step in path['steps'] for c in step.get('comments', ())
+              if c.get('name') == 'LIBRARY_LAYOUT' and c.get('value')}
+    return next(iter(values)) if len(values) == 1 else ''
+
+
+def read_slot(record, *, infer_name=False):
+    """Preserve lane and index/technical read distinctions when supplied."""
+    index = str(record.get('READ_INDEX') or '')
+    read_type = str(record.get('READ_TYPE') or record.get('READ_ROLE') or '').casefold()
+    technical = read_type if read_type not in {'', 'paired', 'biological', 'application'} else ''
+    declared = re.fullmatch(r'(read|r|index|i)(\d+)', index, re.I)
+    if declared:
+        index = declared[2]
+        if declared[1].casefold() in {'index', 'i'}:
+            technical = 'index'
+    if infer_name and not (index or technical):
+        name = record.get('NAME') or str(record.get('URI', '')).rsplit('/', 1)[-1]
+        match = _READ_NAME.search(name)
+        if match:
+            index = match['index']
+            technical = 'index' if match['kind'].upper() == 'I' else ''
+    if index or technical or record.get('LANE'):
+        return str(record.get('LANE') or ''), index, technical
+    return None
+
+
+def _read_coverage(values, infer_names):
+    """A role on one of several conflicting descriptions of a file is ambiguous."""
+    slots_by_file = defaultdict(set)
+    for value in values:
+        location = value.get('URI') or value.get('NAME')
+        slots_by_file[location].add(read_slot(value, infer_name=infer_names))
+    return {next(iter(slots)) for slots in slots_by_file.values() if len(slots) == 1 and None not in slots}
+
+
+def primary_sets(groups, acquisitions, is_fastq, combine, archives, inventories):
     families = {}
     for identity, (path, scope, files) in groups.items():
-        scan = next(i for i, s in enumerate(path['steps']) if s['kind'] == 'scan')
-        acquisition = key({**path, 'steps': path['steps'][:scan+1]})
-        families.setdefault(acquisition, []).append((identity, path, scope, files))
+        families.setdefault(acquisitions[identity], []).append((identity, path, scope, files))
     selected = {}
     for family in families.values():
+        path = family[0][1]
+        layout = acquisition_layout(path)
+        run = next(step['name'] for step in path['steps'] if step['kind'] == 'scan')
         sets = {}
         for identity, _, _, files in family:
             for value in inventories[identity]:
                 if str(value.get('FORMAT', '')).lower() in ('fastq', 'fastq.gz'):
                     sets.setdefault(_set(value), []).append(value)
         sets = {k: _coalesced(v, combine) for k, v in sets.items()}
-        def roles(values):
-            return {(str(f.get('LANE', '')), str(f['READ_INDEX'])) for f in values if f.get('READ_INDEX')}
-        required = set().union(*(roles(v) for v in sets.values())) if sets else set()
-        complete = {k: v for k, v in sets.items() if v and all(is_fastq(f) for f in v)
-                    and (not required or roles(v) >= required)}
+        # Authored files may interleave mates. Filename conventions of a peer
+        # archive cannot establish that an authored representation is incomplete.
+        infer_names = layout == 'PAIRED' and not any(key[0] < 2 for key in sets)
+        coverage = {key: _read_coverage(values, infer_names) for key, values in sets.items()}
+        required = set().union(*coverage.values())
+        if layout == 'PAIRED':
+            lanes = {lane for lane, index, technical in required if index in {'1', '2'} and not technical}
+            required.update((lane, index, '') for lane in lanes for index in ('1', '2'))
+        complete = {k: v for k, v in sets.items() if v and all(is_fastq(f) for f in v) and coverage[k] >= required}
+        if infer_names and len(sets) > 1 and not lanes:
+            complete = {key: values for key, values in complete.items()
+                        if any(role == 'interleaved' for _, _, role in coverage[key])}
+        # An extra native file without a mate/lane label cannot be silently
+        # covered by a smaller ENA-generated inventory. An authored interleaved
+        # representation remains eligible under its own source policy.
+        original_files = defaultdict(set)
+        for key, values in sets.items():
+            if key[0] == 4:
+                for value in values:
+                    original_files[key, str(value.get('ROLE', '')).upper()].add(value.get('URI') or value.get('NAME'))
+        largest_original = max(map(len, original_files.values()), default=0)
+        complete = {key: files for key, files in complete.items()
+                    if key[0] != 2 or len({f['URI'] for f in files}) >= largest_original}
         def strict_subset(small, large):
             if len(small) >= len(large):
                 return False
@@ -169,6 +263,8 @@ def primary_sets(groups, key, is_fastq, combine, archives, inventories=None):
         complete = {k: v for k, v in complete.items()
                     if not any(strict_subset(v, larger) for other, larger in complete.items() if other != k)}
         if not complete:
+            if sets:
+                logger.warning('%s: No complete primary read set; retaining distinct inventories', run)
             continue
         priority = min(k[0] for k in complete)
         choices = [k for k in complete if k[0] == priority]

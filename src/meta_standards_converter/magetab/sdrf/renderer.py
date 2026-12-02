@@ -62,9 +62,8 @@ class SDRFRenderer:
         target.companions = list(companion_columns.values())
 
 
-    @measured_phase("magetab_row_rendering")
-    def render_paths(self, columns: list[ColumnGroup], paths: list[SDRFPath]) -> list:
-        work(paths=len(paths), column_groups=len(columns))
+    @staticmethod
+    def projected_columns(columns):
         # MAGE-TAB 1.1 section 2.3.3: factors follow all graph elements.
         # Project existing keys without changing the plan, trees or row values.
         ordinary, factors = [], []
@@ -85,7 +84,12 @@ class SDRFRenderer:
                               + [field for field in trailing if field.main_label == "Description"]
                               + [field for field in trailing if field.main_label != "Description"])
             project(column, companions=companions)
-        projected = ordinary + factors
+        return ordinary + factors
+
+    @measured_phase("magetab_row_rendering")
+    def render_paths(self, columns: list[ColumnGroup], paths: list[SDRFPath]) -> list:
+        work(paths=len(paths), column_groups=len(columns))
+        projected = self.projected_columns(columns)
         header = [label for _, label in projected]
 
         rows = [header]

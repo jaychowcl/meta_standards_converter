@@ -127,7 +127,7 @@ class SDRFConstructor():
         return SDRFExportPlan(tuple(SDRFDocumentPlan(name, values, renderer.plan_columns(values), preserve_order)
                                    for name, values in documents.items()), handler.audit)
 
-    def render(self, plan):
+    def render(self, plan, *, curator=False):
         from .renderer import SDRFRenderer
         tables = [SDRFRenderer(preserve_order=document.preserve_order).render_paths(document.columns, document.paths)
                   for document in plan.documents]
@@ -136,6 +136,14 @@ class SDRFConstructor():
         header = tables[0][0]
         if any(table[0] != header for table in tables[1:]):
             raise ValueError("Multiple SDRF documents with different graph layouts cannot be consolidated safely.")
+        if curator:
+            from ..curator_view import curate_document
+            # Keep the same layout across documents even if a later one supplies
+            # the only real value for an optional column.
+            omitted = set.intersection(*(curate_document(table, SDRFRenderer.projected_columns(doc.columns))
+                                         for table, doc in zip(tables, plan.documents)))
+            keep = [i for i in range(len(header)) if i not in omitted]
+            return [[header[i] for i in keep], *[[row[i] for i in keep] for table in tables for row in table[1:]]]
         return tables[0] if len(tables) == 1 else [header, *(row for table in tables for row in table[1:])]
 
     def build(self, handler):

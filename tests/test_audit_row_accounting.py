@@ -131,6 +131,19 @@ def test_reduced_source_package_renders_exact_scoped_recorded_file_occurrences(s
     expected_rows = [row for row in rows
                      if row[headers.index('Source Name')] == metadata['selected_sample']
                      and row[headers.index('Comment[ENA_RUN]')] in ('', metadata['selected_run'])]
+    if study == 'E-MTAB-14566':
+        # Both source names resolve to this acquisition. The former S3 primary
+        # becomes the first submitted-file occurrence, with all six original facts.
+        role = headers.index('Comment[FASTQ_ROLE]')
+        original, = (row for row in expected_rows if row[role] == 'Original')
+        generated, = (row for row in expected_rows if row[role] == 'GENERATED_FILE')
+        at = headers.index('Comment[SUBMITTED_FILE_NAME]')
+        fields = ['NAME', 'URI', 'FORMAT', 'ROLE', 'BYTES', 'MD5']
+        new_headers = [f'Comment[SUBMITTED_FILE_{field}]' for field in fields]
+        values = [original[headers.index(f'Comment[FASTQ_{field}]')]
+                  for field in ['FILE_NAME', *fields[1:]]]
+        headers = [*headers[:at], *new_headers, *headers[at:]]
+        expected_rows = [[*generated[:at], *values, *generated[at:]]]
     from tests.support.deposited_fidelity import without_derived_files
     expected = table_occurrences(without_derived_files([headers, *expected_rows]))
     with replay.offline():

@@ -152,4 +152,12 @@ test derives relationship order directly from those original IDF rows.
 
 ## Metadata integrity source excerpts (2026-11-19)
 
+`edge_cases/curator-feedback/SRP224376-reads.tsv` records all 96 runs in the
+ENA read-run manifest for SRP224376. The sample, experiment, run and generated
+FTP locations come from the ENA file report. Library layout, SRA sample identity
+and original S3 locations come from the retrieved accession metadata. Tests
+compare all 144 primary files by exact run and URI. The E-MTAB-14566 row replay
+also checks that an original file moved to the submitted inventory keeps its
+filename, URI, format, role, byte count and checksum.
+
 `edge_cases/metadata-integrity/source-cases.json` contains reduced raw GEO and SRA XML, an ENA file-report row and native file facts from the sealed five-study audit. Embedded provenance identifies original response hashes, member paths and selection boundaries. Expectations come from these source records; historical generated output is not the oracle. The fixture covers channel identities, CEL URI whitespace, growth/treatment order, original versus archive-generated files and equivalent file-format spellings. Unrelated samples and platform data tables are omitted; retained source text is unchanged.

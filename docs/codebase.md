@@ -870,6 +870,7 @@ directory; input-manifest paths retain the existing manifest-relative semantics.
 | `--list-output-types` | Set list output types. |
 | `--platform-handler` | Force IDF and SDRF generation through the selected platform handler. Choices: `plate_single_cell_sequencing`, `droplet_single_cell_sequencing`, `tenx_v2_droplet_single_cell_sequencing`, `tenx_v3_droplet_single_cell_sequencing`, `single_cell_sequencing`, `spatial_sequencing`, `bulk_sequencing`, `sequencing`, `array`, `generic`. |
 | `--list-platform-handlers` | List available platform handler keys and exit. |
+| `--magetab-view` | Choose `detailed` (default) or `curator` for MAGE-TAB export. Python accepts `output_options["magetab_view"]`. See [SDRF views](curators-guide.md#magetab-curator-view). |
 | `--enrichment` | Set enrichment. Choices: `standard`, `curators`, `off`. |
 | `--expand-studies` | Expand verified related studies (default: enabled). |
 | `--no-expand-studies` | Disable expand studies. |
@@ -1113,7 +1114,7 @@ Raw processing still requires permission and references; matrix-combination rule
 | Destination | `output_options` keys |
 | --- | --- |
 | json | `aggregate` |
-| magetab | `platform_handler`, `replacement_profile` |
+| magetab | `platform_handler`, `replacement_profile`, `magetab_view` (default `detailed`, alternative `curator`) |
 | tsv | `aggregate`, `allow_invalid`, `replacement_profile` |
 | csv | `aggregate`, `allow_invalid`, `replacement_profile` |
 | h5ad | `accept_inferred_reference`, `allow_invalid`, `allow_unverified_combination`, `asset_manifest`, `asset_specs`, `explicit_assets`, `fasta`, `force_memory`, `force_reprocess`, `genome`, `gff`, `gtf`, `matrix_orientation`, `nextflow_config`, `params_file`, `pipeline`, `processed_checkpoint_dir`, `profile`, `replacement_profile`, `resume`, `revision`, `work_dir` |
@@ -5850,6 +5851,11 @@ Native semantic helpers (internal implementation contracts):
 - `meta_standards_converter.miniml.archive_results.comparison_view`
 - `meta_standards_converter.magetab.people.contributors`
 - `meta_standards_converter.magetab.people.unique_people`
+- `meta_standards_converter.magetab.native_file_selection.sample_aliases` establishes unique sample owners for repository accessions.
+- `meta_standards_converter.magetab.native_file_selection.take_source_aliases` separates verified alternate source names while grouping acquisitions and restores their evidence on export.
+- `meta_standards_converter.magetab.native_file_selection.acquisition_layout` and `meta_standards_converter.magetab.native_file_selection.read_slot` identify the supplied layout and distinguish mates, lanes and index reads.
+- `meta_standards_converter.magetab.curator_view.uncovered_files` retains inventory files without a covered primary representation.
+- `meta_standards_converter.magetab.curator_view.curate_document` applies the curator view to aligned SDRF occurrences before globally empty column groups are removed.
 - `meta_standards_converter.magetab.native_file_selection.source_annotations`
 - `meta_standards_converter.magetab.native_file_selection.primary_sets`
 - `meta_standards_converter.magetab.native_file_selection.prune_empty_file_columns`
@@ -5857,7 +5863,7 @@ Native semantic helpers (internal implementation contracts):
 
 IDF people are selected through study/sample/protocol associations (including inline sample contacts); platform-only contacts and the explicitly identified GEO repository service contact are excluded. Legacy unscoped root people remain eligible. Export columns coalesce identical facts and only unambiguously compatible named contacts with a matching non-generic email. Departments/laboratories and secondary emails remain visible; opaque facts, conflicting affiliations and source contributor occurrences are preserved. Protocol export recognizes the library-construction and treatment type aliases, but sparse definitions cannot choose between conflicting hardware, ontology or registered accessions. Definition consolidation never deletes distinct applications. In generated native material paths only, an exact compound extraction/library description reuses the single plain native library application bound to the same experiment and run. The generated Extract follows that application; authored procedure order, decorated applications, ambiguous bindings and authored material workflows are preserved. Both supplied type-specific definitions remain declared.
 
-Native read-file presentation selects one complete source set per explicitly matching acquisition: ArrayExpress, GEO, native generated, then submitted reads. Enrichment labels file records with `link.repository` and `link.source_accession`; these string fields identify the file record source, not a per-field provenance ledger. Legacy structured values remain opaque annotations and cannot participate in source ranking. Known missing locations or explicit mate/index/lane roles prevent preferred subsets from replacing complete alternatives. Saved records without origin retain a conservative unlabelled-set fallback. Different same-priority sources and genuinely different processing branches remain separate. All original MINiML records remain; other representations appear as run archive annotations.
+Native read-file presentation selects one complete source set per explicitly matching acquisition: ArrayExpress, GEO, native generated, then submitted reads. Enrichment labels file records with `link.repository` and `link.source_accession`; these string fields identify the file record source, not a per-field provenance ledger. Legacy structured values remain opaque annotations and cannot participate in source ranking. Known missing locations or explicit mate/index/lane roles prevent preferred subsets from replacing complete alternatives. Saved records without origin retain a conservative unlabelled-set fallback. Different same-priority sources and genuinely different processing branches remain separate. The detailed view retains the run-wide archive inventory. The curator view checks each inventory occurrence against the selected reads of its workflow. Both operate on a detached export copy. See [SDRF views](curators-guide.md#magetab-curator-view).
 
 Sample-only results export as `SAMPLE_FILE_*` source-node comments, with aligned filename/URI/format/checksum fields and explicit upstream processing/input/context metadata. They are attached only where supplied biological-source facts agree. An independently described aliquot retains its own biological annotation row; no run is invented. Study files stay in IDF study comments. Globally empty optional file-field labels are omitted; all occurrences of any populated label remain aligned.
 
