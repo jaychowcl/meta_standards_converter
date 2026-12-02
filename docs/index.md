@@ -15,9 +15,8 @@ canonical handoff by stable anchor, purpose and search keywords.
 
 ## Curator guide
 
-Use the [curator guide](curators-guide.md) for Conda installation, GEO, ArrayExpress,
-SRA, ENA and DDBJ conversion examples, main options and platform selection.
-Full flag and Python API details remain in the canonical routes below.
+Install MSC, convert a study and open its IDF and SDRF with the [short curator guide](curators-guide.md) or [Word handout](curators-guide.docx).
+For warnings, missing information, archive-specific examples and platform selection, use the [curator reference](curators-reference.md).
 
 ## Canonical routes
 
@@ -45,9 +44,9 @@ Full flag and Python API details remain in the canonical routes below.
 - id: unified-cli-guide
   title: Curator guide
   anchor: unified-cli-guide
-  purpose: Stable route to the standalone curator guide for repository-to-MAGE-TAB conversion and platform selection.
+  purpose: Short Markdown and Word guides for converting a study, with a reference for warnings, archive examples and platform selection.
   keywords: msc-convert, installation, GEO, ArrayExpress, SRA, ENA, DDBJ, MAGETAB, platform-handler, magetab-view, curator SDRF, FASTQ inventory
-  link: [Open section](codebase.md#unified-cli-guide); [Choosing the SDRF view](curators-guide.md#magetab-curator-view)
+  link: [Open section](codebase.md#unified-cli-guide); [Choosing the SDRF view](curators-reference.md#magetab-curator-view)
 
 - id: unified-converter
   title: Unified converter API
@@ -474,7 +473,7 @@ Full flag and Python API details remain in the canonical routes below.
   title: Conversion logging and progress
   anchor: conversion-logging
   purpose: Explain provider cause grouping, curation counts/examples, safe DEBUG frames, logging failures, levels, progress and stdout/stderr contracts.
-  keywords: logging, progress, auto, plain, off, DEBUG, INFO, WARNING, ERROR, verbose, quiet, curation, log-file-level, log-format, JSONL, heartbeat, run_id, correlation_id, reporting_failed, partial output
+  keywords: logging, progress, auto, plain, off, DEBUG, INFO, WARNING, ERROR, verbose, quiet, curation, log-file-level, log-format, JSONL, heartbeat, run_id, correlation_id, reporting_failed, partial output, technical details for support, source_no_public_records, protocol_unlinked
   link: [Open section](codebase.md#conversion-logging)
 
 - id: curation-assessment
@@ -482,7 +481,7 @@ Full flag and Python API details remain in the canonical routes below.
   anchor: curation-assessment
   purpose: Network-free final-package checklist, additive advisory diagnostics and lookup evidence without changing scientific output or conversion status.
   keywords: curator warnings, missing metadata, reported_unknown, publication, PubMed, contacts, characteristics, factors, protocols, assays, run identifiers, scan alias, assay path index, lookup_no_match, CurationContext, report-json, verbose, publication_candidate, probable_duplicate, msc_identity.same_as
-  link: [Implementation](codebase.md#curation-assessment); [Checklist and CLI examples](curators-guide.md#curation-warnings)
+  link: [Implementation](codebase.md#curation-assessment); [Curator review steps](curators-reference.md#curation-warnings)
 
 - id: operational-events-v1
   title: Operational events v1
@@ -644,7 +643,7 @@ canonical guide together when an interface, workflow, or contract changes.
   anchor: fidelity-contracts
   purpose: Repository precedence, portable conflict/text evidence, reproducible library-conflict order, optional per-input metadata budgets, protocol qualifiers, file-branch scope and immutable projection/merge costs.
   keywords: standard, curators, native, source_conflict, MSCConflict, portable conflicts, source_selection, MSCTextNormalization, source encoding, reversible decoding, AE source alias, peer sample aliases, covered acquisition prefixes, branch annotation scope, file alternatives, row multiplicity, bound recorded paths, protocol qualifiers, tissue, GeoMx, performance, immutable children
-  link: [Scientific contracts](codebase.md#fidelity-contracts); [Curator enrichment presets](curators-guide.md#enrichment-presets)
+  link: [Scientific contracts](codebase.md#fidelity-contracts); [Curator enrichment presets](curators-reference.md#enrichment-presets)
 
 - id: recorded-provider-audit
   title: Recorded provider audit

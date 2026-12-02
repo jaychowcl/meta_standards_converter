@@ -65,6 +65,9 @@ class Diagnostic:
     dataset_id: str | None = None
     http_status: int | None = None
     resource_guard: dict | None = None
+    field: str | None = None
+    validation_detail: dict[str, Any] | None = None
+    package_index: int | None = None
 
     def to_dict(self):
         from meta_standards_converter.diagnostics import enrich
@@ -82,7 +85,8 @@ class Diagnostic:
 class InputError(ValueError):
     """A safe, actionable input or capability error."""
 
-    def __init__(self, code, message):
+    def __init__(self, code, message, *, location=None):
+        self.location = location
         self.code = code
         super().__init__(message)
 

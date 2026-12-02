@@ -11,6 +11,7 @@ from ..._performance import phase
 from meta_standards_converter.magetab.sdrf.renderer import SDRFRenderer
 from collections import OrderedDict
 from meta_standards_converter.magetab.protocols import ProtocolRegistry
+from meta_standards_converter.magetab.required_protocols import warn_unlinked_protocol
 from meta_standards_converter.magetab.technology import normalized_extension
 from meta_standards_converter.magetab.sdrf.model import SDRFAttr
 from meta_standards_converter.magetab.sdrf.model import SDRFNode
@@ -304,7 +305,8 @@ class _BaseSDRFHandler(SDRFRenderer):
 
         extract_ref = self.protocol_registry.get_ref(kind="extraction", text=channel.get("extract_protocol"))
         if not extract_ref:
-            self.audit.warnings.append(f"Protocol text missing for extraction in sample {self.sample_accession(sample=sample)}; Protocol REF left blank.")
+            identity = self.sample_accession(sample)
+            warn_unlinked_protocol(self, f"Protocol text missing for extraction in sample {identity}; Protocol REF left blank.", identity)
         edges.append(SDRFEdge(protocol_ref=extract_ref))
         return edges
 
@@ -335,7 +337,8 @@ class _BaseSDRFHandler(SDRFRenderer):
         if not ref and required:
             if self.geo_source:
                 return SDRFEdge(protocol_ref=self.protocol_registry.ensure_required(kind=kind))
-            self.audit.warnings.append(f"Protocol text missing for {kind} in sample {self.sample_accession(sample=sample)}; Protocol REF left blank.")
+            identity = self.sample_accession(sample)
+            warn_unlinked_protocol(self, f"Protocol text missing for {kind} in sample {identity}; Protocol REF left blank.", identity)
             return SDRFEdge(protocol_ref=None)
         if not ref:
             return None

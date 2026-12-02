@@ -82,3 +82,16 @@ def test_taxonomy_identifier_spellings_and_authored_alternatives():
     assert any(d.code == 'integrity_taxonomy_assertions' for d in assess_integrity(data))
     data['series']['assay_paths'][0]['comments'] = []
     assert all(d.severity == 'warning' for d in assess_integrity(data))
+
+
+def test_conflicting_file_checksums_identify_each_run_and_filename():
+    paths = []
+    for run in ('SRR1', 'SRR2'):
+        for digest in ('a', 'b'):
+            paths.append({'steps': [{'kind':'scan','name':run},
+                {'kind':'array_data_file','name':run+'.fq.gz','link':{'value':f'https://example/{run}.fq.gz'},
+                 'comments':[{'name':'MD5','value':digest*32}]}]})
+    findings = [d for d in assess_integrity({'series':{'iid':'SRP1','assay_paths':paths}})
+                if d.code == 'curation_file_conflict']
+    assert {d.curation.entity_id for d in findings} == {'SRR1','SRR2'}
+    assert all(d.curation.entity_id+'.fq.gz' in d.message and '/steps/' in d.location for d in findings)

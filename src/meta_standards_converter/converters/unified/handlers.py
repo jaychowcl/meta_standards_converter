@@ -232,7 +232,11 @@ class InputHandler:
                     "source_partial", "Native import was incomplete", "load", "warning"
                 )
             )
-        loaded = metadata_input(result.packages, provider, diagnostics, enriched=True)
+        try:
+            loaded = metadata_input(result.packages, provider, diagnostics, enriched=True)
+        except InputError as error:
+            error._msc_source_diagnostics = diagnostics
+            raise
         loaded._native_failure = error
         return loaded
 

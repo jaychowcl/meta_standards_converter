@@ -205,6 +205,11 @@ def _read_coverage(values, infer_names):
 
 
 def primary_sets(groups, acquisitions, is_fastq, combine, archives, inventories):
+    from .findings import report
+    def warn(code, run, message, action):
+        if not report(code, f'{run}: {message}', field='FASTQ_URI', location=run, action=action):
+            logger.warning('%s: %s', run, message)
+
     families = {}
     for identity, (path, scope, files) in groups.items():
         families.setdefault(acquisitions[identity], []).append((identity, path, scope, files))
@@ -264,16 +269,19 @@ def primary_sets(groups, acquisitions, is_fastq, combine, archives, inventories)
                     if not any(strict_subset(v, larger) for other, larger in complete.items() if other != k)}
         if not complete:
             if sets:
-                logger.warning('%s: No complete primary read set; retaining distinct inventories', run)
+                warn('read_set_incomplete', run, 'No complete primary read set; retaining distinct inventories',
+                     'Check the mates, lanes and index reads for this run before using its files.')
             continue
         priority = min(k[0] for k in complete)
         choices = [k for k in complete if k[0] == priority]
         if len(choices) != 1:
-            logger.warning('Ambiguous primary read sets; retaining explicitly distinct inventories')
+            warn('read_set_ambiguous', run, 'Ambiguous primary read sets; retaining explicitly distinct inventories',
+                 'Compare the separate file lists with the original run before choosing reads.')
             continue
         chosen = choices[0]
         if any(k[0] < priority for k in sets):
-            logger.warning('Incomplete preferred read set; using complete %s inventory', chosen)
+            warn('read_set_fallback', run, f'Incomplete preferred read set; using complete {chosen[1] or chosen[2] or "alternate"} inventory',
+                 'Use the listed primary files and review the alternate inventory if needed.')
         logger.debug('Primary read set %s for %s', chosen, family[0][2])
         for identity, path, scope, files in family:
             reads = []

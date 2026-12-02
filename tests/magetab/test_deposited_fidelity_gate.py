@@ -19,7 +19,7 @@ from tests.support.deposited_fidelity import (
     assert_ordered_archive_fields, assert_protocol_occurrence_counts,
     load_deposited_reference, without_derived_files, without_added_protocol_placeholders,
 )
-from tests.support.recorded_replay import ReplayTransport
+from tests.support.recorded_replay import ReplayTransport, is_field_review
 
 
 FIXTURES = Path(__file__).parents[1] / 'fixtures/fidelity'
@@ -227,8 +227,10 @@ def test_full_deposited_panel_preserves_scoped_source_occurrences(accession):
     advisories = [d for d in item.diagnostics if d.curation is not None]
     assert all(d.severity == 'warning' and d.stage == 'curation' and d.code.startswith('curation_')
                for d in advisories)
+    field_reviews = [d for d in item.diagnostics if is_field_review(d)]
+    assert all(d.dataset_id and d.location and d.action for d in field_reviews)
     assert all('source-text encoding' in d.message for d in item.diagnostics
-               if d.severity in {'warning','error'} and d.curation is None)
+               if d.severity in {'warning','error'} and d.curation is None and not is_field_review(d))
     assert len(item.payload) == 1
     tables = item.payload[0]
     outputs = [row[1] for row in tables if row[0]=='SDRF File']

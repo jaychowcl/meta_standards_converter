@@ -72,10 +72,21 @@ class ENASource:
     def search(self, result, query, fields='all'):
         rows = self.http.get(self.portal + 'search', {'result': result, 'query': query,
             'fields': fields, 'format': 'json', 'limit': 0, 'includeMetagenomes': 'true'}, 'json')
-        if not isinstance(rows, list):
+        return self._rows(rows, 'study')
+
+    @staticmethod
+    def _rows(rows, accession, *, required_field=None):
+        if not isinstance(rows, list) or any(
+            not isinstance(row, dict) or (required_field and not row.get(required_field)) for row in rows
+        ):
             from .errors import MetadataSourceError
-            raise MetadataSourceError('provider_response_invalid', 'study', provider='ena')
+            raise MetadataSourceError('provider_response_invalid', accession, provider='ena')
         return rows
+
+    def _file_report(self, accession):
+        rows = self.http.get(self.portal + 'filereport',
+            {'accession': accession, 'result': 'read_run', 'fields': 'all', 'format': 'json', 'limit': 0}, 'json')
+        return self._rows(rows, accession, required_field='run_accession')
 
     def xml(self, accessions):
         return self.http.get(self.browser + ','.join(accessions), {'includeLinks': 'true'})
@@ -226,13 +237,18 @@ class ENASource:
     def resolve(self, accession):
         accession, kind = accession_kind(accession)
         result, visited, queries = Resolution(), set(), []
+        empty_umbrella = False
         def project(acc):
+            nonlocal empty_umbrella
             if acc in visited:
                 return
             visited.add(acc)
             root = self.verified_xml([acc], result, 'project')
             if root is not None and root.find('.//UMBRELLA_PROJECT') is not None:
-                for child in root.findall('.//CHILD_PROJECT'):
+                children = root.findall('.//CHILD_PROJECT')
+                if not children:
+                    empty_umbrella = True
+                for child in children:
                     if child.get('accession'):
                         project(child.get('accession'))
             else:
@@ -243,14 +259,21 @@ class ENASource:
             field = {'study': 'secondary_study_accession', 'sample': 'secondary_sample_accession',
                      'biosample': 'sample_accession', 'experiment': 'experiment_accession', 'run': 'run_accession'}[kind]
             queries.append(f'{field}="{accession}"')
+        clean_empty = (bool(queries) or empty_umbrella) and not result.issues
         for query in queries:
-            rows = attempt(result, 'ENA study resolution', lambda: self.search('read_experiment', query, 'study_accession,secondary_study_accession')) or []
-            for row in rows:
+            rows = attempt(result, 'ENA study resolution', lambda: self.search('read_experiment', query, 'study_accession,secondary_study_accession'))
+            clean_empty = clean_empty and rows == []
+            for row in rows or ():
                 study = row.get('secondary_study_accession') or row.get('study_accession')
                 primary = row.get('study_accession') or study
                 if study and StudySeed(study, primary) not in result.studies:
                     result.studies.append(StudySeed(study, primary))
         if not result.studies:
+            from .errors import MetadataSourceError
+            if clean_empty and not result.failures:
+                result.failures.append(MetadataSourceError('source_no_public_records', accession, provider='ena'))
+            elif queries and not result.failures:
+                result.failures.append(MetadataSourceError('provider_response_invalid', accession, provider='ena'))
             result.issues.append(f'{accession}: no public read study resolved')
         return result
 
@@ -356,8 +379,9 @@ class ENASource:
             self._inventory(kind, records, query)
         # File report is a separate contract; do not concatenate the same Portal
         # run projection with itself and accidentally manufacture file duplicates.
-        files = attempt(records, 'ENA file report', lambda: self.http.get(self.portal + 'filereport',
-            {'accession': seed.study, 'result': 'read_run', 'fields': 'all', 'format': 'json', 'limit': 0}, 'json'))
+        files = attempt(records, 'ENA file report', lambda: self._file_report(seed.study))
+        if all(records.indexed.get(kind) == [] for kind in ('study', 'read_experiment', 'read_run')) and files == []:
+            records.empty_search_provider = 'ena'
         if files is not None:
             by_run = {r.get('run_accession'): r for r in records.indexed.get('read_run', [])}
             for row in files:
@@ -405,15 +429,23 @@ class ENASource:
         self.fetch_associated_analyses(records)
         count = attempt(records, 'ENA run count', lambda: self.http.get(self.portal + 'count',
             {'result': 'read_run', 'query': query, 'format': 'json', 'includeMetagenomes': 'true'}, 'json'))
+        expected = None
         if count is not None:
             try:
                 expected = int(count[0]['count'] if isinstance(count, list) else count.get('count', count))
                 if expected != len(inventory['read_run']):
-                    records.issues.append('ENA run inventory/count mismatch')
+                    records.issues.append(f'ENA run inventory/count mismatch for {seed.study}: received {len(inventory["read_run"])} of {expected} runs')
             except (ValueError, TypeError, KeyError, IndexError, AttributeError):
                 records.issues.append('ENA run count response unrecognized')
         if not inventory['read_run']:
-            records.issues.append(f'{seed.study}: no public run records')
+            if expected == 0:
+                records.issues.append(f'{seed.study}: no public run records')
+            else:
+                records.issues.append(f'{seed.study}: the public run list could not be verified')
+                if records.empty_search_provider and expected:
+                    from .errors import MetadataSourceError
+                    records.empty_search_provider = None
+                    records.failures.append(MetadataSourceError('provider_response_invalid', seed.study, provider='ena'))
         references = {seed.study, seed.primary}
         for root in records.xml:
             references.update(identifier(n) for n in root.iter() if n.tag in

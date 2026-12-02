@@ -95,18 +95,19 @@ def load_json(kind, spec, context):
     service = context.service("package_source", JSONPackageSource)
     loaded = (service.decode_file(path, raw) if path and hasattr(service, "decode_file") else
               service.decode(payload, fallback=Path(path).stem if path else "input"))
+    diagnostics = [Diagnostic("source_partial", warning, "load", "warning")
+                   for warning in loaded.warnings] if found == "atlas" else []
+    if path:
+        for group in loaded.groups:
+            if any(record.get("stage") == "msc.prior_status_unknown" for record in group.source_history):
+                diagnostics.append(Diagnostic('prior_review_unknown', 'The saved metadata has no verified earlier review status.',
+                    'load', 'warning', dataset_id=group.dataset_id, location=Path(path).name,
+                    action='Review the study or open the original JSON with its matching .msc-receipt file.'))
     return LoadedInput(
         metadata=loaded,
         source_path=path,
         content_id=canonical_identity(loaded),
-        diagnostics=(
-            [
-                Diagnostic("source_partial", warning, "load", "warning")
-                for warning in loaded.warnings
-            ]
-            if found == "atlas"
-            else []
-        ),
+        diagnostics=diagnostics,
     )
 
 

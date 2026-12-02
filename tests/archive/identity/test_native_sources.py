@@ -172,3 +172,34 @@ def test_sra_assembly_links_retain_full_versioned_summaries():
     assert not data['series'].get('supplementary_data')
     assert any(r['type'] == 'assembly directory' for r in data['series']['relation'])
     assert all('example.org' not in url for url, _, _ in source.http.calls)
+
+
+def test_failed_inventory_never_states_that_the_archive_has_zero_reads(monkeypatch):
+    import requests
+    from meta_standards_converter.sources.entrez_records import SearchIssues
+
+    issues = SearchIssues()
+    issues.append('sra inventory unavailable')
+    issues.failures.append(requests.Timeout())
+    sra = SRASource()
+    monkeypatch.setattr(sra, 'search', lambda *args: ([], issues))
+    monkeypatch.setattr(sra, '_supplement', lambda records, *args, **kwargs: records)
+    records = sra.fetch(StudySeed('SRP1', 'SRP1'))
+    assert records.failures and not any('no public experiment records' in s for s in records.issues)
+
+    def handler(url, params, fmt):
+        if 'returnFields' in url:
+            return 'columnId\nrun_accession\n'
+        if '/xml/' in url:
+            return ET.fromstring('<STUDY_SET><STUDY accession="ERP1"/></STUDY_SET>')
+        if '/count' in url:
+            return {'count': '2'}
+        if 'filereport' in url:
+            return {'error': 'unavailable'}
+        if params.get('result') == 'read_run':
+            raise requests.Timeout()
+        return []
+    records = ENASource(http=HTTP(handler)).fetch(StudySeed('ERP1', 'ERP1'))
+    assert any(getattr(error, 'code', None) == 'provider_response_invalid' for error in records.failures)
+    assert any('of 2 runs' in issue for issue in records.issues)
+    assert not any('no public run records' in issue for issue in records.issues)

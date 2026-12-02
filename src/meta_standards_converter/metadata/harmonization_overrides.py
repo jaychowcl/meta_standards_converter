@@ -86,6 +86,7 @@ def resolve_harmonization_overrides(
     raw = tuple(_canonical_package(package) for package in packages)
 
     selections: list[HarmonizationSelection] = []
+    applied_destinations = set()
     for package in raw:
         for sample in _as_list(package.get("sample")):
             if not isinstance(sample, dict):
@@ -106,6 +107,7 @@ def resolve_harmonization_overrides(
                     if selected_source is None:
                         continue
                     _apply_destination(channel, destination, selected_values)
+                    applied_destinations.add(destination)
                     selections.extend(
                         HarmonizationSelection(
                             sample_accession=sample_accession,
@@ -131,11 +133,14 @@ def resolve_harmonization_overrides(
                     values = _harmonized_values(node, source) or _harmonized_values(channel, source)
                     if values:
                         _apply_path_destination(node, destination, values)
+                        applied_destinations.add(destination)
                         break
     return HarmonizationResolution(
         raw,
         profile=normalized,
         selections=tuple(selections),
+        warnings=tuple(f"No matching annotation was available to replace {destination}."
+                       for destination in normalized["replacements"] if destination not in applied_destinations),
         enabled=True,
         applied=True,
     )

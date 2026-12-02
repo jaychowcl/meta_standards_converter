@@ -107,17 +107,19 @@ def assess_integrity(package):
     samples = {s['iid']: s for s in data.get('sample', [])}
     from ..magetab.technology import series_identity
     dataset = series_identity(data) or 'input'
-    def issue(code, message, location, error=False):
+    def issue(code, message, location, error=False, *, entity=None):
         issues.append(Diagnostic(('integrity_' if error else 'curation_') + code,
                                  message, 'preparation' if error else 'curation',
                                  'error' if error else 'warning', location=location,
                                  action=('Correct the generated workflow binding without changing source evidence.'
                                          if error else 'Review the supplied evidence and entity scope; retain unresolved assertions separately.'),
                                  curation=None if error else CurationContext(
-                                     dataset, 'workflow', dataset, code, 'supplied_evidence_requires_review')))
+                                     dataset, 'workflow', entity or dataset, code, 'supplied_evidence_requires_review')))
     for pi, path in enumerate(data.get('series', {}).get('assay_paths', [])):
         generated = any(c.get('name') == 'msc_workflow_origin' for c in path.get('comments', []))
         groups = list(_comment_groups(path))
+        file_owner = next((s.get('name') for s in path['steps'] if s.get('kind') == 'scan' and s.get('name')),
+                          next((s['sample_ref'] for s in path['steps'] if s.get('sample_ref')), dataset))
         assignments = {role: {value for group in groups for value in group.get(role.replace('_', ' ') + ' read', []) if value}
                        for role in ('cell_barcode', 'sample_barcode', 'umi_barcode')}
         for group in groups:
@@ -144,7 +146,7 @@ def assess_integrity(package):
             uri = structural_uri(link.get('value'))
             if uri:
                 digest = comments.get('md5', comments.get('fastq_md5', []))
-                files[uri].extend(digest)
+                files[uri].extend((value, file_owner, location) for value in digest if value)
             sample = samples.get(step.get('sample_ref'))
             if sample and step['kind'] in {'source', 'sample'} and len(sample.get('channel', [])) == 1:
                 expected = {str(o.get('taxid')) for o in sample['channel'][0].get('organism', []) if o.get('taxid')}
@@ -162,10 +164,12 @@ def assess_integrity(package):
         if len(owners) > 1:
             issue('material_collision', f'Material identity {identity[1]} is shared by distinct channel occurrences.',
                   '/series/assay_paths', error=True)
-    for uri, digests in files.items():
-        if len(set(digests) - {''}) > 1:
-            issue('file_conflict', 'Different checksums are supplied for the same location; assets must remain separate.',
-                  '/series/assay_paths')
+    for uri, assertions in files.items():
+        if len({digest for digest, _, _ in assertions}) > 1:
+            filename = uri.split('?', 1)[0].split('#', 1)[0].rsplit('/', 1)[-1]
+            for owner, location in dict.fromkeys((owner, location) for _, owner, location in assertions):
+                issue('file_conflict', f'{owner}: {filename} has conflicting checksums. Its file records were kept separate.',
+                      location, entity=owner)
     for i, sample in enumerate(data.get('sample', [])):
         for field in ('raw_data', 'supplementary_data'):
             for j, record in enumerate(sample.get(field, [])):

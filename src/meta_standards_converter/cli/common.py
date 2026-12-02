@@ -96,7 +96,7 @@ def add_logging_arguments(parser: argparse.ArgumentParser) -> None:
         "--verbose",
         action="count",
         default=0,
-        help="Use -v for INFO and grouped curator warnings (counts and three examples); -vv adds DEBUG and every affected metadata location. Curation advisories do not change exit status.",
+        help="Curator warnings are shown by default with counts and up to three examples. Use -v for more detail or -vv for DEBUG and every affected metadata location. Curation advisories do not change exit status.",
     )
     verbosity_group.add_argument(
         "-q",
@@ -126,7 +126,6 @@ def log_level(args) -> int:
 
 def configure_logging(args, *, stream=None) -> None:
     from .logging_output import ConsoleHandler, EventFormatter, SafeFileHandler, register_configuration
-    preflight_reporting(args)
     package_logger = logging.getLogger("meta_standards_converter")
     previous = (package_logger.level, package_logger.propagate)
     for handler in package_logger.handlers[:]:
@@ -146,9 +145,14 @@ def configure_logging(args, *, stream=None) -> None:
     handlers = [handler]
     package_logger.addHandler(handler)
     register_configuration(args, package_logger, handlers, previous)
+    preflight_reporting(args)
     if args.log_file:
-        Path(args.log_file).parent.mkdir(parents=True, exist_ok=True)
-        file_handler = SafeFileHandler(args.log_file, mode="w", encoding="utf-8")
+        try:
+            Path(args.log_file).parent.mkdir(parents=True, exist_ok=True)
+            file_handler = SafeFileHandler(args.log_file, mode="w", encoding="utf-8")
+        except OSError as error:
+            from ..diagnostics import OperationalError
+            raise OperationalError('reporting_failed', location=str(args.log_file)) from error
         file_handler._msc_owned = True
         file_handler.setLevel(getattr(args, "log_file_level", "DEBUG"))
         file_handler.setFormatter(EventFormatter(jsonl=getattr(args, "log_format", "text") == "jsonl", timestamps=True))
@@ -169,6 +173,8 @@ def record_safe_cli_error(
     from dataclasses import replace
     from meta_standards_converter.diagnostics import diagnose
     from meta_standards_converter.converters.unified.outcomes import failure
+    if getattr(error, 'code', None) == 'reporting_failed':
+        stage = 'report'
     if stage in {'report', 'logging'}:
         from .logging_output import _session
         session = _session.get()
@@ -185,6 +191,18 @@ def record_safe_cli_error(
         message = (f'{diagnostic.stage} [{diagnostic.code}]: {diagnostic.message} '
                    f'Action: {diagnostic.action} [correlation_id={diagnostic.correlation_id}]')
         session = _session.get()
+        if session is not None:
+            from .logging_output import ConsoleHandler
+            from ..diagnostics import _frames
+            console = next((h for h in session.get('handlers', ()) if isinstance(h, ConsoleHandler)), None)
+            if console is None:
+                quiet = getattr(error, 'quiet', False)
+                console = ConsoleHandler(sys.stderr, threshold=logging.ERROR if quiet else logging.WARNING, mode='off', quiet=quiet)
+                session['early_console'] = console
+            console.support.add(diagnostic.to_dict(), envelope=envelope.to_dict(),
+                                frames=_frames(error) if diagnostic.code == 'conversion_failed' else None)
+        if diagnostic.location:
+            message += ' File or input: ' + diagnostic.location
         if session is not None and not session.get('handlers'):
             # Preflight failed before installing any command-owned handler.
             sys.stderr.write('ERROR ' + message + '\n')
@@ -201,7 +219,7 @@ def record_safe_cli_error(
 
 def preflight_reporting(args):
     """Protect all command inputs/configuration before an auxiliary file opens."""
-    from meta_standards_converter.diagnostics import RequestError
+    from meta_standards_converter.diagnostics import RequestError, ReportDestinationError
     from .convert import _paths
     auxiliary = [Path(p).resolve() for p in (
         getattr(args, 'log_file', None), getattr(args, 'report', None),
@@ -209,7 +227,7 @@ def preflight_reporting(args):
     if not auxiliary:
         return
     if len(set(auxiliary)) != len(auxiliary):
-        raise RequestError('Report and log must have different paths.')
+        raise ReportDestinationError('Choose different paths for the report and the log.', auxiliary[0])
     names = ('inputs', 'json_path', 'source', 'input_manifest', 'asset_manifest',
              'replacement_profile_file', 'explicit_assets_file', 'fasta', 'gtf', 'gff',
              'params_file', 'nextflow_config', 'destination', 'outfile')
@@ -229,14 +247,14 @@ def preflight_reporting(args):
                    if getattr(args, name, None)]
     for path in auxiliary:
         if path in protected or '.artifact-bundles' in path.parts or any(root.is_relative_to(path) for root in directories):
-            raise RequestError('Report/log path conflicts with an input, configuration or conversion destination.')
+            raise ReportDestinationError('Report/log path conflicts with an input, configuration or conversion destination.', path)
         if path.exists() and (not path.is_file() or not getattr(args, 'overwrite', False)):
-            raise RequestError('Report/log destination exists; choose another path or explicitly enable overwrite.')
+            raise ReportDestinationError('Report/log destination exists; choose another path or explicitly enable overwrite.', path)
         parent = path.parent
         while not parent.exists():
             parent = parent.parent
         if not parent.is_dir() or not os.access(parent, os.W_OK):
-            raise RequestError('Report/log destination parent is not writable; choose another destination.')
+            raise ReportDestinationError('Report/log destination parent is not writable; choose another destination.', path)
     # A permission hint alone cannot establish that report publication can be
     # initialized (ACLs, mounts and capacity can disagree with os.access).
     # Probe a detached file now; never truncate the requested report itself.

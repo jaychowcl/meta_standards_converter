@@ -72,6 +72,19 @@ def occurrence_counter(records, identity_fields=None):
                    for record in records)
 
 
+# The frozen operational contracts predate these additive curator advisories.
+# Keep their full evidence in each result and compare all other causes exactly.
+_FIELD_REVIEW_CODES = {
+    "protocol_unlinked", "assay_technology_uncertain", "assay_chemistry_uncertain",
+    "read_set_incomplete", "read_set_ambiguous", "read_set_fallback",
+    "import_annotation", "replacement_unapplied",
+}
+
+
+def is_field_review(diagnostic):
+    return diagnostic.severity == "warning" and diagnostic.field is not None and diagnostic.code in _FIELD_REVIEW_CODES
+
+
 def assert_occurrences(expected, actual, identity_fields=None):
     left, right = occurrence_counter(expected, identity_fields), occurrence_counter(actual, identity_fields)
     assert left == right, f"lost occurrences: {dict(left - right)}; extra occurrences: {dict(right - left)}"

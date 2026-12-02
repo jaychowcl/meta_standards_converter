@@ -15,7 +15,7 @@ import gzip
 import json
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .contracts import Diagnostic, InputError, LoadedInput
@@ -456,6 +456,9 @@ def export_expression(loaded, context, item):
             explicit_assets=explicit,
             force_reprocess=options.get("force_reprocess", False),
         )
+        if not planned:
+            raise InputError('sample_binding_required', f'{group.dataset_id} has no expression file linked to its samples.',
+                             location=group.dataset_id)
         if (
             any(a.kind == "raw" for a in planned.values())
             and not context.runtime["allow_processing"]
@@ -526,26 +529,28 @@ def export_expression(loaded, context, item):
         if isinstance(converted, BatchConversionResult)
         else {converted.study_accession: converted}
     )
-    for failure in getattr(converted, "failures", ()):
-        item.diagnostics.append(
-            Diagnostic("conversion_partial", str(failure), "expression", "warning")
-        )
+    if isinstance(converted, BatchConversionResult):
+        item.diagnostics.extend(converted.diagnostics)
+        for failure in converted.failures:
+            item.diagnostics.append(Diagnostic("conversion_partial", str(failure), "expression", "warning"))
     outputs = {}
     for dataset, conversion in conversions.items():
+        item.diagnostics.extend(replace(d, dataset_id=dataset) for d in conversion.diagnostics)
         for failure in conversion.failures:
             item.diagnostics.append(
-                Diagnostic("sample_skipped", str(failure), "expression", "warning")
+                Diagnostic("sample_skipped", str(failure), "expression", "warning", dataset_id=dataset)
             )
         for error in conversion.errors:
             item.diagnostics.append(
-                Diagnostic("projection_invalid", str(error), "expression")
+                Diagnostic("projection_invalid", str(error), "expression", dataset_id=dataset)
             )
         for warning in conversion.warnings:
             item.diagnostics.append(
-                Diagnostic("projection_warning", str(warning), "expression", "warning")
+                Diagnostic("projection_warning", str(warning), "expression", "warning", dataset_id=dataset)
             )
         if context.target == "h5ad":
-            outputs[dataset] = conversion
+            if conversion.primary_h5ad or conversion.retained_h5ads:
+                outputs[dataset] = conversion
             item.artifacts.update(
                 {
                     f"{dataset}/{key}.h5ad": path
@@ -580,16 +585,13 @@ def export_expression(loaded, context, item):
                     }
                 )
             except Exception as exc:
-                item.diagnostics.append(
-                    Diagnostic(
-                        "conversion_partial",
-                        f"Component export failed ({type(exc).__name__})",
-                        "publication",
-                        "warning",
-                    )
-                )
+                from ...diagnostics import diagnose
+                cause = diagnose(exc, stage="publication", location=str(target), severity="warning")
+                item.diagnostics.append(replace(cause, dataset_id=dataset))
+                item.diagnostics.append(Diagnostic("conversion_partial", f"{dataset}: could not save the expression components.",
+                                                   "publication", "warning", dataset_id=dataset, correlation_id=cause.correlation_id))
     if not outputs:
-        raise InputError("conversion_failed", "No expression outputs were produced")
+        raise InputError("expression_no_output", "No expression outputs were produced")
     item.payload = outputs
 
 
@@ -609,23 +611,11 @@ def _export_groups(loaded, context, item):
             export_expression(source, child, outcome)
             outputs.update(outcome.payload or {})
         except Exception as exc:
-            message = (
-                str(exc)
-                if isinstance(exc, InputError)
-                else f"Conversion failed ({type(exc).__name__})"
-            )
-            item.diagnostics.append(
-                Diagnostic(
-                    "conversion_partial",
-                    f"{group.dataset_id}: {message}",
-                    child.stage,
-                    "warning",
-                )
-            )
-            if isinstance(exc, InputError):
-                item.diagnostics.append(
-                    Diagnostic(exc.code, message, child.stage, "warning")
-                )
+            from ...diagnostics import diagnose
+            cause = diagnose(exc, stage=child.stage, item_id=item.id, location=group.dataset_id, severity="warning")
+            item.diagnostics.append(replace(cause, dataset_id=group.dataset_id))
+            item.diagnostics.append(Diagnostic("conversion_partial", f"{group.dataset_id}: expression output was incomplete.",
+                child.stage, "warning", dataset_id=group.dataset_id, correlation_id=cause.correlation_id))
             if context.runtime["fail_fast"]:
                 break
         finally:
@@ -633,4 +623,4 @@ def _export_groups(loaded, context, item):
             item.artifacts.update(outcome.artifacts)
     item.payload = outputs
     if not outputs:
-        raise InputError("conversion_failed", "No dataset produced expression outputs")
+        raise InputError("expression_no_output", "No dataset produced expression outputs")

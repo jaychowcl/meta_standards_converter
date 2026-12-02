@@ -107,7 +107,7 @@ def _parser(command="msc-convert", output_type=None, default_in_type=None):
     runtime.add_argument('--allowed-host', '--asset-host', dest='allowed_hosts', action='append', default=argparse.SUPPRESS)
     runtime.add_argument('--reserved-path', dest='reserved_paths', action='append', default=argparse.SUPPRESS, help='Reserve an additional path against discovery/publication.')
     reports = parser.add_argument_group('results and logging')
-    reports.add_argument('--report-json', metavar='PATH_OR_MINUS', help='Write a structured result summary; use - for JSON-only stdout.')
+    reports.add_argument('--report-json', metavar='PATH_OR_MINUS', help='Save every finding and affected location. Use - for JSON on stdout and curator messages on stderr.')
     add_logging_arguments(reports)
     return parser
 
@@ -162,11 +162,12 @@ def _paths(value):
 
 
 def _auxiliary_paths(args, options, parser):
+    from ..diagnostics import ReportDestinationError
     auxiliary = [Path(p).resolve() for p in (args.report_json if args.report_json != '-' else None, args.log_file) if p]
     if not auxiliary:
         return
     if len(auxiliary) != len(set(auxiliary)):
-        parser.error('Report and log must have different paths')
+        raise ReportDestinationError('Choose different paths for the report and the log.', auxiliary[0])
     protected = set(_paths(args.inputs))
     # Manifests own sources, companions, metadata and path-bearing options.
     profile = get_resource_profile(options.get('resource_profile', 'standard'), overrides=options.get('resource_overrides'))
@@ -193,16 +194,16 @@ def _auxiliary_paths(args, options, parser):
     for path in auxiliary:
         output_root = Path(args.outdir or '.').resolve() if not args.outfile else Path(args.outfile).resolve()
         if output_root.is_relative_to(path) or '.artifact-bundles' in path.parts:
-            parser.error('Report/log path conflicts with an output directory or internal artifact bundle')
+            raise ReportDestinationError('Choose a report or log outside the output directory itself and its internal bundles.', path)
         if path in protected:
-            parser.error('Report/log path conflicts with an input, configuration or exact output')
+            raise ReportDestinationError('Choose a separate destination for the report or log.', path)
         if path.exists() and (not path.is_file() or not options.get('overwrite', False)):
-            parser.error('Report/log destination exists; choose another path or --overwrite')
+            raise ReportDestinationError('The destination already exists. Choose another path or use --overwrite.', path)
         parent = path.parent
         while not parent.exists():
             parent = parent.parent
         if not parent.is_dir() or not os.access(parent, os.W_OK):
-            parser.error('Report/log destination parent is not writable')
+            raise ReportDestinationError('Choose a writable directory for the report or log.', path)
     options['reserved_paths'] = list(options.get('reserved_paths', ())) + [str(p) for p in auxiliary]
 
 
@@ -229,9 +230,13 @@ def main(argv=None, *, command="msc-convert", output_type=None, default_in_type=
         parser.error('--out-type is required')
     if not args.inputs and not hasattr(args, 'input_manifest'):
         parser.error('At least one INPUT or --input-manifest is required')
+    from ..diagnostics import ReportDestinationError
     try:
         options = _options(args, parser)
         _auxiliary_paths(args, options, parser)
+    except ReportDestinationError as error:
+        error.quiet = args.quiet
+        raise
     except (ValueError, TypeError, OSError) as error:
         parser.error(str(error))
     preparation = {key: options.pop(key) for key in ("expand_studies", "linked_metadata", "peer_provider") if key in options}
@@ -250,8 +255,6 @@ def main(argv=None, *, command="msc-convert", output_type=None, default_in_type=
     if hasattr(args, "in_type"):
         kwargs["in_type"] = args.in_type
     try:
-        if args.log_file:
-            Path(args.log_file).parent.mkdir(parents=True, exist_ok=True)
         configure_logging(args, stream=sys.stderr)
         result = Converter().convert(args.inputs or None, **kwargs)
     except Exception as error:
@@ -270,7 +273,7 @@ def main(argv=None, *, command="msc-convert", output_type=None, default_in_type=
                     raise ValueError('Report destination is a published conversion artifact')
                 atomic_write(args.report_json, lambda stream: json.dump(result.to_dict(), stream, ensure_ascii=False, indent=2), runtime.get('overwrite', False))
         except Exception as error:
-            record_safe_cli_error(logger, error, location='msc-convert', stage='report')
+            record_safe_cli_error(logger, error, location=args.report_json, stage='report')
             return 1
     return 0 if result.status == 'complete' else 1
 

@@ -203,14 +203,16 @@ def collect_provider_issues(item):
         yield
     finally:
         from .converters.unified.contracts import Diagnostic
+        from .diagnostics import CATALOGUE, retry_advice
         found = snapshot()
         _issues.reset(token)
         unresolved = []
         for issue, recovered in found.values():
             item.diagnostics.append(Diagnostic(
                 'provider_recovered' if recovered else 'source_partial',
-                f'{issue.error.provider}: {issue.operation}: {issue.reason}',
+                f"{issue.error.provider}: {issue.operation}: {issue.reason}",
                 'retrieval', 'info' if recovered else 'warning', provider_issue=issue,
+                action=None if recovered else retry_advice(issue.error, issue.retry_at) or CATALOGUE.get(issue.reason, (None, None))[1],
                 provider=issue.error.provider, operation=issue.operation, correlation_id=issue.error.correlation_id))
             if not recovered:
                 unresolved.append(issue)
