@@ -21,6 +21,11 @@ checksums or pre-existing scientific cells are changed. JSON type/order and full
 IDF/SDRF equality remain tested; no comparison normalization hides the repair.
 
 The seven original MSC-LIVE expected failures now pass as ordinary regressions.
+
+The reviewed `mixed.idf.txt` adds the single-cell coding RNA type supported by
+`GSM900021` in `chemistry/routing/mixed.xml`. The XML identifies that sample as
+scRNA-seq and its separate companion as Visium spatial. The archived routing
+IDF and the complete expected SDRF retain their original checksums.
 URI-form NCBITaxon identifiers equivalent to a numeric taxid retain their authored
 spelling and do not become a conflict or additional organism occurrence.
 

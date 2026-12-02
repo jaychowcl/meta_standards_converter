@@ -48,6 +48,7 @@
   "edge_cases/magetab-normalization/inputs/E-MTAB-6486.sdrf.txt": "9d0bfaed2220b187a067d7d86de7d29fd361d4a358c81d4f2ed922cf992358b5",
   "edge_cases/magetab-normalization/provenance.json": "e5a539a9fbbca97138e93ae05bd22f9732225c0426e3a70249cd3ce49561e4cf",
   "edge_cases/metadata-integrity/reviewed-source-fidelity/GSE328265/geo2json/GSE328265.json": "b9948623e175572c116b60745d7434048c5815d4f879a9605f1e1f887ef2ac80",
+  "edge_cases/metadata-integrity/reviewed-source-fidelity/mixed.idf.txt": "f0740f1bade00d9594197b440b17a36456e37cc7a3029430ea0fb32639168639",
   "edge_cases/metadata-integrity/reviewed/GSE328265/geo2ae/E-GEOD-328265.idf.txt": "e5fd5c6e6ae88ab799827519455e40de9b9ef8af09f716f4c902829d4f7f6a02",
   "edge_cases/metadata-integrity/reviewed/GSE328265/geo2ae/E-GEOD-328265.sdrf.txt": "3d39d1719dedc5cb7af9702287ba3de93396bdc7c2bf16f3e06760b826c593ed",
   "edge_cases/metadata-integrity/reviewed/GSE328265/geo2json/GSE328265.json": "795879f1b5f5072b6c986d3e80ec40289e5216ade5f664348118db811e75546f",

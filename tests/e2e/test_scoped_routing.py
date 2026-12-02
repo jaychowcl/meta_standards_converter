@@ -42,7 +42,7 @@ def test_real_routing_regressions(case,workspace,monkeypatch):
         geo=next((workspace/'geo').glob('*.'+suffix)).read_text()
         assert geo==next((workspace/'json_ae').glob('*.'+suffix)).read_text()
         expected=ROOT/(case['id']+'.'+suffix)
-        if case['id'] in {'GSM5388031', 'GSM9254695'}:
+        if case['id'] in {'GSM5388031', 'GSM9254695'} or (case['id'] == 'mixed' and suffix == 'idf.txt'):
             expected=ROOT.parents[1]/'edge_cases/metadata-integrity/reviewed-source-fidelity'/f"{case['id']}.{suffix}"
         assert geo==expected.read_text()
     rows=list(csv.reader(next((workspace/'geo').glob('*.sdrf.txt')).open(),delimiter='\t'))
