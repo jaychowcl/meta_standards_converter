@@ -83,6 +83,8 @@ Loading a verified ENA substitute can also happen with enrichment off. Re-export
 
 **Where does `Description` appear?** Within each source, sample or extract block, MSC places `Description` before that block's first `Material Type` when both are present. If the study supplies just one of them, MSC keeps that field. For example, the recorded SRP224376 SDRF includes `Description` and omits `Material Type`.
 
+**Where can an ontology accession be lost?** For duplicate experimental designs and factors, the IDF takes the qualifiers on the first declaration. In a GEO-primary merge, an existing tissue or organism value can prevent MSC from carrying over a matching linked term accession or taxonomy ID. In the recorded ENA study ERP000263, standard enrichment selected linked ArrayExpress sex labels for three samples. Their sample records retained the PATO accessions. The SDRF omitted them. The `off` and `curators` enrichment presets retained those accessions in both SDRF views.
+
 <a id="magetab-curator-view"></a>
 ### Choosing the SDRF view
 

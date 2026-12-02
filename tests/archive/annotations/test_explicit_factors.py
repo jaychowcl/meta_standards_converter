@@ -200,3 +200,19 @@ def test_downstream_factors_do_not_flatten_and_source_occurrences_survive():
     chars=data['sample'][0]['channel'][0]['characteristics']
     expected=sum(c['name']=='organism' for c in chars)+1
     assert all(sum(c['name']=='organism' for c in p['steps'][0]['characteristics'])==expected for p in data['series']['assay_paths'])
+
+
+@pytest.mark.parametrize('label', ['Experimental Design', 'Experimental Factor'])
+@pytest.mark.parametrize('qualified_first', [True, pytest.param(False, marks=pytest.mark.xfail(strict=True,
+    raises=AssertionError, reason='The IDF keeps only the first same-name declaration'))])
+def test_compatible_declaration_supplies_its_ontology(label, qualified_first):
+    from tests.support.conversion import package
+
+    data = package()
+    bare = {'value': 'dose'}
+    complete = dict(bare, term_source_ref='EFO', term_accession_number='EFO:0000428')
+    declarations = [complete, bare] if qualified_first else [bare, complete]
+    data['series']['type'] = declarations
+    data['series']['variable'] = [{'name': 'dose', 'type': t} for t in declarations]
+    rows = {row[0]: row[1:] for row in render(data)}
+    assert rows[label + ' Term Accession Number'][0] == 'EFO:0000428'

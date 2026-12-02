@@ -92,6 +92,26 @@ def test_geo_characteristic_conflicts_keep_original_and_add_missing_tags():
         {'name': 'Tissue', 'value': '  lung  '}, {'name': 'genotype', 'value': 'WT'}]
 
 
+@pytest.mark.parametrize('source', ['SRA', pytest.param('GEO', marks=pytest.mark.xfail(strict=True,
+    raises=AssertionError, reason='GEO merge skips qualifiers of matching characteristic and organism values'))])
+@pytest.mark.parametrize('field, header, bare, annotation, expected', [
+    ('characteristics', 'tissue', {'name': 'tissue', 'value': 'liver'},
+     {'term_source_ref': 'UBERON', 'term_accession_number': 'UBERON_0002107'}, ['liver', 'UBERON', 'UBERON_0002107']),
+    ('organism', 'organism', {'value': 'Homo sapiens'}, {'taxid': '9606'}, ['Homo sapiens', 'NCBITaxon', '9606']),
+])
+def test_matching_linked_qualifiers_reach_the_owning_sdrf_characteristic(source, field, header, bare, annotation, expected):
+    native, linked = archive_package(source), archive_package('MAGE-TAB')
+    native['sample'][0]['channel'][0][field] = [bare]
+    linked['sample'][0]['channel'][0][field] = [{**bare, **annotation}]
+    merged, _ = merge_archive_metadata(MINiMLCodec().decode(native).package,
+        MINiMLCodec().decode(linked).package, prefer=True, mode='standard')
+    output = AEConstructor().miniml2magetab(merged)
+    table = next(r[1] for r in output if r[0] == 'SDRF File')
+    column = table[0].index('Characteristics[' + header + ']')
+    assert table[0][column + 1:column + 3] == ['Term Source REF', 'Term Accession Number']
+    assert table[1][column:column + 3] == expected
+
+
 def test_geo_protocols_with_distinct_authored_spacing_are_not_merged():
     from meta_standards_converter.magetab.protocol_export import prepare_protocols
     data = geo_package()
