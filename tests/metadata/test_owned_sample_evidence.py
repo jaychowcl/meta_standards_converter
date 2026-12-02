@@ -97,7 +97,7 @@ def test_structural_protocols_have_occurrence_evidence():
     assert json.loads(row["protocol_evidence"])[0]["origin"] == "supplied_definition"
 
 
-@pytest.mark.parametrize("mutation", ["supported", "supported_obo_iri", "wrong_taxon", "changed_unit", "lost_duplicate", "moved", "overwritten"])
+@pytest.mark.parametrize("mutation", ["supported", "supported_obo_iri", "legacy_iri", "other_vocabulary", "wrong_taxon", "changed_unit", "lost_duplicate", "moved", "overwritten"])
 def test_taxonomy_addition_preserves_original_occurrences(mutation):
     data = study()
     items = data["series"]["assay_paths"][0]["steps"][0]["characteristics"]
@@ -113,6 +113,9 @@ def test_taxonomy_addition_preserves_original_occurrences(mutation):
         for entry in revised["series"]["assay_paths"][0]["steps"][0]["characteristics"]:
             if entry.get("term_source_ref") == "NCBITaxon":
                 entry["term_accession_number"] = "http://purl.obolibrary.org/obo/NCBITaxon_" + entry["term_accession_number"]
+    if mutation in {"legacy_iri", "other_vocabulary"}:
+        ontology = "NCBITaxon" if mutation == "legacy_iri" else "PATO"
+        new[0]["term_accession_number"] = f"http://purl.org/obo/owl/{ontology}#{ontology}_9606"
     if mutation == "wrong_taxon":
         new[0]["term_accession_number"] = "10090"
     elif mutation == "changed_unit":
@@ -121,7 +124,7 @@ def test_taxonomy_addition_preserves_original_occurrences(mutation):
         new.pop()
     elif mutation == "moved":
         steps[-1]["characteristics"] = [new.pop(0)]
-    assert bool(qualifier_ownership(data, revised)) == (mutation not in {"supported", "supported_obo_iri"})
+    assert bool(qualifier_ownership(data, revised)) == (mutation not in {"supported", "supported_obo_iri", "legacy_iri"})
 
 
 def test_distinct_supplied_values_retain_their_relative_order():

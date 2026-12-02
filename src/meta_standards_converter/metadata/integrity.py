@@ -33,6 +33,12 @@ def _comment_groups(value):
             yield from _comment_groups(child)
 
 
+def _taxon_number(identifier):
+    match = re.fullmatch(r'(?:NCBITaxon[:_]|taxon:|https?://purl\.obolibrary\.org/obo/NCBITaxon_'
+                         r'|https?://purl\.org/obo/owl/NCBITaxon#NCBITaxon_)?([0-9]+)', str(identifier), re.I)
+    return match.group(1) if match else None
+
+
 def qualifier_ownership(before, after):
     """Compare supplied annotation owners, retaining repeated occurrences.
 
@@ -63,11 +69,6 @@ def qualifier_ownership(before, after):
                 if isinstance(organism, dict) and organism.get('taxid'):
                     taxa.setdefault((sample.get('iid'), organism.get('value')), set()).add(str(organism['taxid']))
 
-    def taxon_number(identifier):
-        match = re.fullmatch(r'(?:(?:https?://purl\.obolibrary\.org/obo/NCBITaxon_)|NCBITaxon:)?([0-9]+)',
-                             str(identifier))
-        return match.group(1) if match else None
-
     def retained(key, original, candidate):
         if candidate == original:
             return True
@@ -78,7 +79,7 @@ def qualifier_ownership(before, after):
                 and str(name).casefold() == 'organism'
                 and candidate.keys() - original.keys() <= {'term_source_ref', 'term_accession_number'}
                 and candidate.get('term_source_ref') == 'NCBITaxon'
-                and taxa.get((owner, label)) == {taxon_number(candidate.get('term_accession_number'))})
+                and taxa.get((owner, label)) == {_taxon_number(candidate.get('term_accession_number'))})
 
     original, generated = owners(before), owners(after)
     # Dict iteration preserves input order. Compare each original occurrence's
@@ -150,10 +151,10 @@ def assess_integrity(package):
             sample = samples.get(step.get('sample_ref'))
             if sample and step['kind'] in {'source', 'sample'} and len(sample.get('channel', [])) == 1:
                 expected = {str(o.get('taxid')) for o in sample['channel'][0].get('organism', []) if o.get('taxid')}
-                supplied = {re.sub(r'^(?:NCBITaxon[:_]|taxon:)', '', str(v.get('term_accession_number')).rsplit('/', 1)[-1], flags=re.I)
+                supplied = {_taxon_number(v.get('term_accession_number'))
                             for v in step.get('characteristics', [])
                             if v.get('name', '').casefold() == 'organism' and v.get('term_accession_number')}
-                supplied = {value for value in supplied if value.isdigit()}
+                supplied.discard(None)
                 if expected and supplied and expected != supplied:
                     issue('taxonomy_assertions', 'Workflow and selected sample taxonomy differ; retain alternative assertions and review their scope.',
                           location, error=generated)

@@ -92,8 +92,7 @@ def test_geo_characteristic_conflicts_keep_original_and_add_missing_tags():
         {'name': 'Tissue', 'value': '  lung  '}, {'name': 'genotype', 'value': 'WT'}]
 
 
-@pytest.mark.parametrize('source', ['SRA', pytest.param('GEO', marks=pytest.mark.xfail(strict=True,
-    raises=AssertionError, reason='GEO merge skips qualifiers of matching characteristic and organism values'))])
+@pytest.mark.parametrize('source', ['SRA', 'GEO'])
 @pytest.mark.parametrize('field, header, bare, annotation, expected', [
     ('characteristics', 'tissue', {'name': 'tissue', 'value': 'liver'},
      {'term_source_ref': 'UBERON', 'term_accession_number': 'UBERON_0002107'}, ['liver', 'UBERON', 'UBERON_0002107']),
@@ -223,3 +222,55 @@ def test_reimport_preserves_authored_protocol_and_submission_provenance(tmp_path
     assert row(again, 'Comment[ArrayExpressSubmissionDate]')[1:] == ['2020-01-01']
     assert row(again, 'Comment[GEOSubmissionDate]')[1:] == ['2023-05-01']
     assert not any(row(again, 'Date of Experiment')[1:])
+
+
+@pytest.mark.parametrize('field, a, b', [
+    ('characteristics', {'name': 'tissue', 'value': 'liver', 'term_source_ref': 'UBERON',
+                         'term_accession_number': 'UBERON:1'}, {'term_accession_number': 'UBERON:2'}),
+    ('organism', {'value': 'Homo sapiens', 'taxid': '9606'}, {'taxid': '10090'})])
+def test_matching_geo_value_keeps_and_reports_conflicting_identifier(field, a, b):
+    native, linked = archive_package('GEO'), archive_package('MAGE-TAB')
+    native['sample'][0]['channel'][0][field] = [a]
+    linked['sample'][0]['channel'][0][field] = [{**a, **b}]
+    merged, issues = merge_archive_metadata(MINiMLCodec().decode(native).package,
+        MINiMLCodec().decode(linked).package, prefer=True, mode='standard')
+    assert merged.to_mapping()['sample'][0]['channel'][0][field] == [a]
+    assert any('/channel/0/' + field in issue and 'conflict' in issue.lower() for issue in issues)
+
+
+@pytest.mark.parametrize('sample,label,number', [
+    ('SAMEA708829', 'Male', '0000384'), ('SAMEA708832', 'Female', '0000383'),
+    ('SAMEA708835', 'Male', '0000384')])
+def test_bound_sex_term_completes_only_its_selected_occurrence(sample, label, number):
+    from meta_standards_converter.metadata.archive_workflows import _bind_native
+    term = {'term_source_ref': 'PATO', 'term_accession_number': 'http://purl.obolibrary.org/obo/PATO_' + number}
+    selected = {'name': 'Sex', 'value': label.lower()}
+    different = {'name': 'sex', 'value': label.lower()}
+    native = [{'kind': 'source', 'name': sample, 'sample_ref': sample,
+               'characteristics': [dict(selected, value=label, **term), selected, different]}]
+    steps = [{'kind': 'source', 'name': 'linked', 'characteristics': [selected, different]}]
+    _bind_native(steps, sample, native)
+    assert steps[0]['characteristics'] == [dict(selected, **term), different]
+
+
+def test_case_insensitive_qualifier_completion_is_scoped_to_unambiguous_sex_terms():
+    from meta_standards_converter.metadata.archive_enrichment import complete_characteristic_groups
+    term = {'term_source_ref': 'PATO', 'term_accession_number': 'PATO:0000384'}
+    selected = {'name': 'Sex', 'value': 'male'}
+    rich = dict(selected, value='Male', **term)
+    for fallback in ([rich, rich], [dict(rich, term_accession_number='PATO:0000383')],
+                     [rich, dict(rich, term_accession_number='PATO:0000383')], [dict(rich, name='sex')]):
+        assert complete_characteristic_groups([selected], fallback) == [selected]
+    assert complete_characteristic_groups([selected, selected], [rich]) == [selected, selected]
+    assert complete_characteristic_groups([dict(selected, name='gene')], [dict(rich, name='gene')]) == [
+        dict(selected, name='gene')]
+
+
+def test_sex_label_case_bridge_only_carries_the_verified_pato_term():
+    from meta_standards_converter.metadata.archive_enrichment import complete_characteristic_groups
+    term = {'term_source_ref': 'PATO', 'term_accession_number': 'PATO:0000384'}
+    selected = {'name': 'Sex', 'value': 'male'}
+    source = dict(selected, value='Male', unit={'value': 'source unit'}, **term)
+    assert complete_characteristic_groups([selected], [source]) == [dict(selected, **term)]
+    preferred = dict(selected, unit={'value': 'different unit'})
+    assert complete_characteristic_groups([preferred], [source]) == [preferred]

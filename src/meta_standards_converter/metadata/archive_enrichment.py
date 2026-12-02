@@ -81,8 +81,8 @@ def entity_ids(entity, *, sample=False):
     return result
 
 
-def complete_characteristic_groups(preferred, fallback):
-    """Complete annotations only on unique, exact, compatible value occurrences."""
+def complete_characteristic_groups(preferred, fallback, *, issues=None, path=''):
+    """Complete qualifiers for a uniquely matched value within one bound owner."""
     from copy import deepcopy
     result = deepcopy(preferred)
     term_keys = {'term_source_ref', 'term_accession_number'}
@@ -106,6 +106,23 @@ def complete_characteristic_groups(preferred, fallback):
     for value in result:
         same = lambda v: v.get('name') == value.get('name') and v.get('value') == value.get('value')
         candidates = [v for v in fallback if same(v)]
+        # BioSamples capitalizes the PATO male/female labels. The field name
+        # remains exact: a deposited table may have separate Sex and sex columns.
+        name = value.get('name', '')
+        label = str(value.get('value', '')).casefold()
+        sex_number = {'male': '0000384', 'female': '0000383'}.get(label)
+        if (name.casefold() == 'sex' and sex_number and
+                not any(term_keys.intersection(v) for v in candidates)):
+            def label_matches(v):
+                return v.get('name') == name and str(v.get('value', '')).casefold() == label
+            annotated = [v for v in fallback if label_matches(v) and term_keys.intersection(v)]
+            if len(annotated) == 1 and sum(label_matches(v) for v in result) == 1 and len(candidates) <= 1:
+                candidate = annotated[0]
+                if (candidate.get('term_source_ref') == 'PATO' and
+                        compatible(value.get('unit'), candidate.get('unit')) and
+                        re.fullmatch(r'(?:https?://purl\.obolibrary\.org/obo/)?PATO[:_]' + sex_number,
+                                     str(candidate.get('term_accession_number')))):
+                    candidates = [{k: candidate[k] for k in term_keys}]
         if len(candidates) != 1 or sum(same(v) for v in result) != 1:
             continue
         if not informative(value.get('value')):
@@ -115,6 +132,8 @@ def complete_characteristic_groups(preferred, fallback):
         if compatible(group, old):
             complete(group, old)
             value.update(group)
+        elif issues is not None:
+            issues.append(f'{path}/characteristics/{name}: conflicting qualifiers for {value["value"]}')
     return result
 
 
@@ -272,28 +291,38 @@ def _merge_entity(target, extra, prefer, protected=(), *, issues=None, selection
                 groups.setdefault(item['name'], []).append(item)
             current = target.setdefault(key, [])
             if selection is not None and selection.geo_primary:
+                original = list(current)
+                current[:] = complete_characteristic_groups(current, value, issues=issues, path=path)
                 for name, group in groups.items():
-                    old = [v for v in current if v['name'] == name]
+                    old = [v for v in original if v['name'] == name]
                     if selection.prefer(old, group, path + '/characteristics/' + name, False, scientific=True):
                         current.extend(deepcopy(group))
                 continue
             if selection is not None and selection.mode in {'standard', 'curators'}:
                 # Biological occurrences are multivalued, not a scalar source contest.
-                current[:] = complete_characteristic_groups(current, value)
+                current[:] = complete_characteristic_groups(current, value, issues=issues, path=path)
                 current.extend(deepcopy(v) for v in value if v not in current)
                 continue
             for name, group in groups.items():
                 old = [v for v in current if v['name'] == name]
                 if informative(group) and (prefer or not informative(old)):
-                    current[:] = [v for v in current if v['name'] != name] + complete_characteristic_groups(group, old)
+                    current[:] = [v for v in current if v['name'] != name] + complete_characteristic_groups(
+                        group, old, issues=issues, path=path)
                 elif not old:
                     current.extend(deepcopy(group))
-        elif key == 'organism' and informative(value) and (choose or missing):
-            organisms = deepcopy(value)
+        elif key == 'organism' and informative(value):
+            preferred, fallback = (value, target.get(key, [])) if choose or missing else (target[key], value)
+            organisms = deepcopy(preferred)
             for organism in organisms:
-                same = [o for o in target.get(key, []) if o.get('value', '').strip().casefold() == organism.get('value', '').strip().casefold()]
-                if len(same) == 1 and not organism.get('taxid') and same[0].get('taxid'):
-                    organism['taxid'] = same[0]['taxid']
+                label = organism.get('value', '').strip().casefold()
+                if not informative(label) or sum(o.get('value', '').strip().casefold() == label for o in organisms) != 1:
+                    continue
+                same = [o for o in fallback if o.get('value', '').strip().casefold() == label]
+                if len(same) == 1 and same[0].get('taxid'):
+                    if not organism.get('taxid'):
+                        organism['taxid'] = same[0]['taxid']
+                    elif organism['taxid'] != same[0]['taxid'] and issues is not None:
+                        issues.append(f'{path}/organism: conflicting taxonomy identifiers for {label}')
             target[key] = organisms
         elif informative(value) and (choose or missing):
             # Replace complete typed values (including units / term references) together.
