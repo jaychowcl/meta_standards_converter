@@ -870,7 +870,7 @@ directory; input-manifest paths retain the existing manifest-relative semantics.
 | `--list-output-types` | Set list output types. |
 | `--platform-handler` | Force IDF and SDRF generation through the selected platform handler. Choices: `plate_single_cell_sequencing`, `droplet_single_cell_sequencing`, `tenx_v2_droplet_single_cell_sequencing`, `tenx_v3_droplet_single_cell_sequencing`, `single_cell_sequencing`, `spatial_sequencing`, `bulk_sequencing`, `sequencing`, `array`, `generic`. |
 | `--list-platform-handlers` | List available platform handler keys and exit. |
-| `--magetab-view` | Choose `detailed` (default) or `curator` for MAGE-TAB export. Python accepts `output_options["magetab_view"]`. See [SDRF views](curators-guide.md#magetab-curator-view). |
+| `--magetab-view` | Choose `detailed` (default) or `curator` for MAGE-TAB export. Python accepts `output_options["magetab_view"]`. See [SDRF views](curators-reference.md#magetab-curator-view). |
 | `--enrichment` | Set enrichment. Choices: `standard`, `curators`, `off`. |
 | `--expand-studies` | Expand verified related studies (default: enabled). |
 | `--no-expand-studies` | Disable expand studies. |
@@ -945,11 +945,9 @@ directory; input-manifest paths retain the existing manifest-relative semantics.
 <a id="unified-cli-guide"></a>
 ### Curator guide
 
-The standalone [curator guide](curators-guide.md) covers Conda installation,
-GEO, ArrayExpress, SRA, ENA and DDBJ-to-MAGE-TAB examples, main CLI arguments,
-enrichment defaults and platform selection. Use the [complete CLI reference](#unified-cli)
-for additional flags, summaries and reports, and the [unified API](#unified-converter)
-for Python calls.
+The [curator guide](curators-guide.md) and [Word handout](curators-guide.docx) cover installation, one conversion command and the files it produces.
+The [curator reference](curators-reference.md) covers warnings, missing information, archive-specific examples and platform selection.
+See the [complete CLI reference](#unified-cli) for flags and the [unified API](#unified-converter) for Python calls.
 
 <a id="unified-inputs"></a>
 ### Inputs, detection and explicit binding
@@ -4964,7 +4962,7 @@ retain their existing scientific contracts.
 
 | Console | Behavior |
 | --- | --- |
-| default | Automatic interactive progress; one compact summary per input, then command totals |
+| default | Grouped curator warnings with counts and up to three examples, written paths, command totals and technical details for support |
 | `-v` | INFO progress/statistics and every diagnostic group; curation counts and up to three example locations |
 | `-vv` | DEBUG decisions, requests, nested stage detail and every curation location |
 | `--quiet` | ERROR only; no progress or human summary; machine-readable output remains |
@@ -4975,7 +4973,13 @@ reduce file detail. Ordinary module records are normalized into the same envelop
 Files contain semantic events, not animation frames; raw payloads and exception dumps
 are excluded. Unexpected internal failures include at most five chained exception
 types and twenty module/function/line frames per cause at DEBUG. No source lines,
-locals or raw exception messages are recorded.
+locals or raw exception messages are recorded. On the terminal the support section follows command totals and groups evidence by correlation ID. It includes safe stack frames for unexpected internal failures and the provider response and retry information for archive problems. The file log keeps chronological events. A provider wait of at least 30 seconds gives one notice per provider and input when progress is enabled.
+
+The following helpers preserve findings and their context across the public converter.
+
+- `meta_standards_converter.sources.entrez_records.SearchIssues` retains inventory exceptions alongside the legacy list of issues. `meta_standards_converter.diagnostics.retry_advice` formats the provider's retry eligibility and UTC time. [Archive inventory](../src/meta_standards_converter/sources/entrez_records.py) · [Diagnostics](../src/meta_standards_converter/diagnostics.py)
+- `meta_standards_converter.magetab.findings.collect_findings` collects review findings for one input. `meta_standards_converter.magetab.findings.study_scope` binds the study and its zero-based package index. `meta_standards_converter.magetab.findings.report` retains the affected field, location and action. `meta_standards_converter.magetab.required_protocols.warn_unlinked_protocol` also updates the package's SDRF audit. [Findings](../src/meta_standards_converter/magetab/findings.py) · [Protocol links](../src/meta_standards_converter/magetab/required_protocols.py)
+- `meta_standards_converter.diagnostics.ReportDestinationError` identifies a blocked auxiliary destination before writing. `meta_standards_converter.cli.support.SupportDetails` groups sanitised causes and traceback frames for the terminal footer. [Reporting](../src/meta_standards_converter/diagnostics.py) · [Terminal details](../src/meta_standards_converter/cli/support.py)
 
 Console diagnostics group by correlated cause and input. Uncorrelated diagnostics
 combine only when code, provider, operation, stage, location and message agree.
@@ -4984,8 +4988,9 @@ additional groups, and show usable output paths and recovery actions. `-v` shows
 all groups; file events and structured reports retain individual occurrences.
 Curation advisories use study/field/reason grouping instead of cause grouping;
 counts distinguish affected entities from multiple locations on one entity.
-They are suppressed on the ordinary console and under `--quiet`, while requested
-logs and result reports retain them. See [curation assessment](#curation-assessment).
+The ordinary console shows one line per group. Quiet mode suppresses advisories. Requested logs and result reports retain individual findings. See [curation assessment](#curation-assessment).
+A successful zero-hit native search carries `source_no_public_records`; failed requests keep their provider diagnosis. The import and export paths attach actionable protocol, technology, file and annotation findings to the current conversion item during the same render. Structural validation diagnostics include the document, origin and available row, column and field coordinates. A saved JSON without a verified review history can still be converted. A mismatching receipt is an input error.
+
 A verified ENA fallback groups the original BioStudies denial and ENA consequence,
 while optional failures from other providers remain separate. The human summary
 states partial output written, failure with retained artifacts, or no output
@@ -5070,7 +5075,7 @@ checks the IDF display contacts for compatible richer/sparser pairs and reports
 their package-local contributor IDs in `curation_probable_duplicate`. Curators
 can confirm either relationship in a saved package. The JSON report includes
 `curation.review` with publication identifiers, title and source, or with the
-two groups of contributor IDs. The [curator checklist](curators-guide.md#curation-warnings)
+two groups of contributor IDs. The [curator checklist](curators-reference.md#curation-warnings)
 describes the fields and the review procedure.
 
 `Converter._prepare` validates the prepared packages, then calls
@@ -5080,7 +5085,7 @@ it never enriches, changes source values, or creates protocol/file placeholders.
 It applies to all unified routes with canonical metadata, including local JSON
 and MAGE-TAB. No metadata means no metadata assessment.
 
-The explicit [curator checklist](curators-guide.md#curation-warnings) defines field
+The explicit [curator checklist](curators-reference.md#curation-warnings) defines field
 coverage and missing/unknown semantics. `series_identity`, `publication_identity`,
 biological aliases, bound protocol evidence, `resolve_technology`, `resolve_chemistry`
 and file classification supply existing domain rules. Explicit native assay
@@ -5133,7 +5138,7 @@ and `SafeErrorEnvelope`; neither retries nor console strings drive classificatio
 `cli.summaries._Groups` groups advisories by study, canonical field and reason,
 deduplicates the same occurrence, and counts affected entities. `-v` shows all
 groups and the first three locations; `-vv` expands every location. The console
-handler alone suppresses new advisories at default/quiet levels. Python results,
+handler shows compact advisories by default and suppresses them in quiet mode. Python results,
 JSON reports and requested text/JSONL logs retain complete diagnostic evidence
 independently of console verbosity. File-level filters still apply.
 
@@ -5917,7 +5922,7 @@ Native semantic helpers (internal implementation contracts):
 
 IDF people are selected through study/sample/protocol associations (including inline sample contacts); platform-only contacts and the explicitly identified GEO repository service contact are excluded. Legacy unscoped root people remain eligible. Export columns coalesce identical facts. A matching non-generic email or a reviewed package-local contributor reference can also join contacts when every member has compatible personal identifiers and contact details. Departments/laboratories and secondary emails remain visible; opaque facts, conflicting affiliations and source contributor occurrences are preserved. Protocol export recognizes the library-construction and treatment type aliases, but sparse definitions cannot choose between conflicting hardware, ontology or registered accessions. Definition consolidation never deletes distinct applications. In generated native material paths only, an exact compound extraction/library description reuses the single plain native library application bound to the same experiment and run. The generated Extract follows that application; authored procedure order, decorated applications, ambiguous bindings and authored material workflows are preserved. Both supplied type-specific definitions remain declared.
 
-Native read-file presentation selects one complete source set per explicitly matching acquisition: ArrayExpress, GEO, native generated, then submitted reads. Enrichment labels file records with `link.repository` and `link.source_accession`; these string fields identify the file record source, not a per-field provenance ledger. Legacy structured values remain opaque annotations and cannot participate in source ranking. Known missing locations or explicit mate/index/lane roles prevent preferred subsets from replacing complete alternatives. Saved records without origin retain a conservative unlabelled-set fallback. Different same-priority sources and genuinely different processing branches remain separate. The detailed view retains the run-wide archive inventory. The curator view checks each inventory occurrence against the selected reads of its workflow. Both operate on a detached export copy. See [SDRF views](curators-guide.md#magetab-curator-view).
+Native read-file presentation selects one complete source set per explicitly matching acquisition: ArrayExpress, GEO, native generated, then submitted reads. Enrichment labels file records with `link.repository` and `link.source_accession`; these string fields identify the file record source, not a per-field provenance ledger. Legacy structured values remain opaque annotations and cannot participate in source ranking. Known missing locations or explicit mate/index/lane roles prevent preferred subsets from replacing complete alternatives. Saved records without origin retain a conservative unlabelled-set fallback. Different same-priority sources and genuinely different processing branches remain separate. The detailed view retains the run-wide archive inventory. The curator view checks each inventory occurrence against the selected reads of its workflow. Both operate on a detached export copy. See [SDRF views](curators-reference.md#magetab-curator-view).
 
 Sample-only results export as `SAMPLE_FILE_*` source-node comments, with aligned filename/URI/format/checksum fields and explicit upstream processing/input/context metadata. They are attached only where supplied biological-source facts agree. An independently described aliquot retains its own biological annotation row; no run is invented. Study files stay in IDF study comments. Globally empty optional file-field labels are omitted; all occurrences of any populated label remain aligned.
 

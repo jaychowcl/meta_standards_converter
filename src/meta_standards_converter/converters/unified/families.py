@@ -175,7 +175,10 @@ class StudyFamilies:
                         self.cache.setdefault(key, exc)
                         count('expansion_failed')
                         record['status'] = 'failed'
-                        loaded.diagnostics.append(Diagnostic('source_partial', f'{accession}: family expansion failed ({type(exc).__name__})', 'expansion', 'warning'))
+                        from ...diagnostics import diagnose
+                        cause = diagnose(exc, stage='expansion', provider=provider, location=accession, severity='warning')
+                        loaded.diagnostics.append(replace(cause, code='source_partial', dataset_id=group.dataset_id,
+                            message=f'{accession}: MSC could not include this related study. {cause.message}'))
             processed += 1
             progress(processed, unit="studies", discovered=len(groups))
         progress(processed, processed, "studies")

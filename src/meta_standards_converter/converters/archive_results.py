@@ -126,7 +126,11 @@ def _load_native(source, parser, seed, *, _outcome=None, publications=None):
             error = native_failure(getattr(records, 'failures', []))
             if error is not None:
                 raise error
-            raise ValueError('No native metadata records retrieved')
+            from ..sources.errors import MetadataSourceError
+            if getattr(records, 'empty_search_provider', None):
+                raise MetadataSourceError('source_no_public_records', seed.study, provider=records.empty_search_provider)
+            from .unified.contracts import InputError
+            raise InputError('source_failed', f'{seed.study}: no usable study metadata was retrieved.')
         if checkpoint is not None:
             from ..miniml.model import MINiMLModelError
             try:

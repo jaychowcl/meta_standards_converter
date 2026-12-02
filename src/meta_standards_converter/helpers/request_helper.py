@@ -781,6 +781,9 @@ class RateLimitedRequester:
             )
 
     def _cancellable_sleep(self, delay):
+        from ..conversion_logging import PROGRESS_INTERVAL_SECONDS, emit
+        if delay >= PROGRESS_INTERVAL_SECONDS:
+            emit('provider_wait', provider=self.service, delay_seconds=delay)
         from ..metadata.retrieval_budget import _cancelled, _check_cancelled
         if _cancelled.get() is None:
             return self._sleep(delay)

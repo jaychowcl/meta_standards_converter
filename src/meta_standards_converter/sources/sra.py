@@ -226,6 +226,9 @@ class SRASource:
         if not accession.isdigit():
             ids, issues = self.search(accession + '[PRJA]', db='bioproject')
             result.issues.extend(issues)
+            result.failures.extend(getattr(issues, 'failures', ()))
+            if not ids and not issues:
+                return None
         if len(ids) != 1:
             result.issues.append(f'BioProject {accession}: missing or ambiguous UID')
             return None
@@ -260,7 +263,9 @@ class SRASource:
             result.studies.append(StudySeed(accession, accession))
             return result
         queries, visited = [], set()
+        empty_umbrella = False
         def project(acc):
+            nonlocal empty_umbrella
             if acc in visited:
                 return
             visited.add(acc)
@@ -274,6 +279,8 @@ class SRASource:
             node = root.find('.//ProjectID/ArchiveID')
             uid = node.get('id') if node is not None else acc
             children = attempt(result, f'BioProject children {acc}', lambda: self.links('bioproject', 'bioproject', [uid], 'bioproject_bioproject_u2d')) or []
+            if not children:
+                empty_umbrella = True
             for child in children:
                 doc = self.project_xml(child, result)
                 if doc is not None:
@@ -284,8 +291,11 @@ class SRASource:
             project(accession)
         else:
             queries.append(f'{accession}[{"BSPL" if kind == "biosample" else "ACCN"}]')
+        clean_empty = (bool(queries) or empty_umbrella) and not result.issues
         for query in queries:
             ids, issues = self.search(query)
+            clean_empty = clean_empty and not ids and not issues
+            result.failures.extend(getattr(issues, "failures", ()))
             result.issues.extend(issues)
             for batch in chunks(ids):
                 root = attempt(result, 'SRA accession resolution', lambda: self.xml('sra', batch))
@@ -296,13 +306,21 @@ class SRASource:
                     if acc and StudySeed(acc, acc) not in result.studies:
                         result.studies.append(StudySeed(acc, acc))
         if not result.studies:
+            if not result.failures and (clean_empty or queries):
+                from .errors import MetadataSourceError
+                code = 'source_no_public_records' if clean_empty else 'provider_response_invalid'
+                result.failures.append(MetadataSourceError(code, accession, provider='sra'))
             result.issues.append(f'{accession}: no public read study resolved')
         return result
 
     @provider_boundary(provider='sra', operation='metadata_retrieval')
     def fetch(self, seed, *, _on_core=None, publications=True):
         records = StudyRecords(seed)
-        ids, records.issues = self.search(f'{seed.study}[ACCN]')
+        ids, issues = self.search(f'{seed.study}[ACCN]')
+        records.issues.extend(issues)
+        records.failures.extend(getattr(issues, 'failures', ()))
+        if not ids and not issues:
+            records.empty_search_provider = 'sra'
         for batch in chunks(ids):
             root = attempt(records, f'{seed.study} experiments', lambda: self.xml('sra', batch))
             if root is not None:
@@ -321,7 +339,7 @@ class SRASource:
         observed = {identifier(n) for root in records.xml for n in root.findall('.//EXPERIMENT') if identifier(n)}
         if len(observed) != len(ids):
             records.issues.append(f'{seed.study}: experiment inventory mismatch')
-        if not ids:
+        if records.empty_search_provider:
             records.issues.append(f'{seed.study}: no public experiment records')
         self._pool_samples(records)
         if _on_core is not None: _on_core(records)

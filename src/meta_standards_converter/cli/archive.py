@@ -67,6 +67,7 @@ def run_cli(parser, converter_type, argv):
                     if key in details:
                         count(key, details[key])
                 emit("item_finished", status=status, index=index, inputs=len(args.accession), artifact_paths=_artifact_paths(result),
+                     skip_reason="duplicate_input" if status == "skipped" else None,
                      **{key: value for key, value in details.items() if key not in totals})
         if args.report:
             try:

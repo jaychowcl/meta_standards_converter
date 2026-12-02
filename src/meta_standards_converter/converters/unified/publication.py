@@ -32,9 +32,10 @@ def reserve(paths, context):
         raise InputError(
             "output_collision", "Multiple inputs would publish the same destination"
         )
-    if not context.runtime["overwrite"] and any(p.exists() for p in resolved):
+    existing = next((p for p in resolved if p.exists()), None)
+    if not context.runtime["overwrite"] and existing is not None:
         raise InputError(
-            "output_exists", "Destination already exists; overwrite is disabled"
+            "output_exists", f"Destination already exists: {existing.name}", location=str(existing)
         )
     context.reserved.update(resolved)
 

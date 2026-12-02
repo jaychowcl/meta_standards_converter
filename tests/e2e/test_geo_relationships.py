@@ -67,5 +67,6 @@ def test_related_retrieval_failure_is_not_a_silent_sample_skip(workspace, monkey
     assert batch.status == 'partial'
     assert batch.items[0].execution == 'succeeded' and batch.items[0].validation == 'valid'
     assert batch.items[0].dataset_ids == ('GSE1',)
-    assert any('family expansion failed' in d.message for d in batch.items[0].diagnostics)
+    assert any(d.code == 'source_partial' and d.location == 'GSE2' and d.dataset_id == 'GSE1'
+               and 'could not include this related study' in d.message and d.action for d in batch.items[0].diagnostics)
     assert (workspace / 'out/GSE1.json').is_file()

@@ -194,6 +194,10 @@ class ConsoleHandler(logging.Handler):
         self.progress = ProgressRenderer(stream, mode=mode, quiet=quiet, total=total)
         self.setFormatter(EventFormatter())
         self.results = Counter()
+        from .support import SupportDetails
+        self.support = SupportDetails()
+        self.items = []
+        self.waits = set()
         self.pending = {}
         self.runs_with_items = set()
         self._msc_owned = True
@@ -204,9 +208,18 @@ class ConsoleHandler(logging.Handler):
         self.progress.update(event)
         kind, attrs, run_id = event['event_type'], event['attributes'], event['run_id']
         key = (run_id, attrs.get('item_id'))
+        if kind == 'internal_failure':
+            self.support.add(attrs, source=attrs.get('source'), frames=attrs.get('causes'))
+            return
+        if kind == 'provider_wait':
+            wait = (key, attrs.get('provider'))
+            if not self.progress.quiet and self.progress.mode != 'off' and wait not in self.waits:
+                self.waits.add(wait)
+                self.progress.message(f"Waiting for {attrs['provider']} ({attrs['delay_seconds']:.0f} seconds). MSC will continue automatically.")
+            return
         if kind == 'diagnostic':
-            if attrs.get('curation') and self.threshold > logging.INFO:
-                return
+            if attrs.get('correlation_id') and record.levelno >= logging.WARNING:
+                self.support.add(attrs | {'stage': event['stage']}, source=attrs.get('source'))
             if record.levelno < self.threshold:
                 return
             self.pending.setdefault(key, _Groups(verbose=self.threshold <= logging.INFO,
@@ -216,9 +229,14 @@ class ConsoleHandler(logging.Handler):
         if kind == 'item_finished' or (kind == 'conversion_finished' and run_id not in self.runs_with_items):
             if kind == 'item_finished':
                 self.runs_with_items.add(run_id)
+                self.items.append((attrs.get('source') or attrs.get('item_id'), event['status'],
+                                   attrs.get('validation'), attrs.get('skip_reason'), attrs.get('artifact_paths') or {}))
+                if attrs.get('error'):
+                    self.support.add({}, source=attrs.get('source'), envelope=attrs['error'], retry_at=attrs.get('retry_at'))
             self.results[event['status']] += 1
             if attrs.get('diagnostic'):
                 d = attrs['diagnostic']
+                self.support.add(d, source=attrs.get('source'), envelope=attrs.get('error'))
                 if getattr(logging, d.get('severity', 'error').upper()) >= self.threshold:
                     self.pending.setdefault(key, _Groups(verbose=self.threshold <= logging.INFO,
                         detailed=self.threshold <= logging.DEBUG)).add(d)
@@ -236,7 +254,7 @@ class ConsoleHandler(logging.Handler):
             self.flush_repeats(run_id)
             self.runs_with_items.discard(run_id)
             return
-        if kind == 'provider_issue' and self.threshold > logging.DEBUG:
+        if kind == 'provider_issue':
             return
         if record.levelno < self.threshold:
             return
@@ -251,15 +269,40 @@ class ConsoleHandler(logging.Handler):
                     self.progress.message(line)
                 del self.pending[key]
 
-    def finish_command(self, code, reporting_failed=False):
+    def finish_command(self, code, reporting_failed=False, *, interrupted=False):
         if self.progress.quiet:
             return
         status = 'complete' if code == 0 else 'partial' if self.results['complete'] or self.results['partial'] else 'failed'
+        if interrupted:
+            status = 'interrupted'
         if reporting_failed:
             status += '; reporting failed'
         self.progress.message('Conversion: ' + status)
         if self.results:
             self.progress.message(' '.join(f'{key}={self.results[key]}' for key in ('complete', 'partial', 'failed', 'skipped')))
+
+        if reporting_failed and not self.results:
+            self.progress.message('No study files were written.')
+        elif reporting_failed and self.results['complete'] and not (self.results['failed'] or self.results['partial']):
+            self.progress.message('The study files were saved. Check the separate report or log destination.')
+        for source, state, validation, skipped, paths in self.items:
+            if skipped == 'duplicate_input':
+                self.progress.message(f'{source} — duplicate input, already handled.')
+            elif skipped == 'interrupted_before_start':
+                self.progress.message(f'{source} — unattempted when the command was interrupted. Include it in your next run.')
+            elif skipped == 'fail_fast':
+                self.progress.message(f'{source} — unattempted after the earlier failure. Include it in your next run.')
+            elif state in {'failed', 'interrupted'}:
+                self.progress.message(f'{source} — {state}. Retry this input after addressing the reported problem.')
+            elif state == 'partial':
+                instruction = 'Validation failed. Review these files before use.' if validation == 'invalid' else 'Review the missing information before using the listed files.'
+                self.progress.message(f'{source} — {instruction}')
+            if reporting_failed or interrupted:
+                for name, path in paths.items():
+                    if 'bundle_pointer' not in name:
+                        self.progress.message(f'  File written: {path}')
+        for line in self.support.lines():
+            self.progress.message(line)
 
     def close(self):
         self.flush_repeats()
@@ -278,8 +321,14 @@ def _sink_failed():
     if session is not None and not session.get('reporting_failed'):
         session['reporting_failed'] = True
         # Deliberately bypass logging: a failing handler cannot report itself.
+        name = getattr(session.get('args'), 'log_file', None)
+        from ..runtime_contracts import SafeErrorEnvelope
+        envelope = SafeErrorEnvelope.from_exception(OSError(), stage='logging', location=name)
+        console = next((h for h in session.get('handlers', ()) if isinstance(h, ConsoleHandler)), None)
+        if console is not None:
+            console.support.add({'code':'reporting_failed'}, envelope=envelope.to_dict())
         try:
-            sys.stderr.write('ERROR [reporting_failed]: A requested log could not be written. Check the destination; conversion artifacts are retained.\n')
+            sys.stderr.write(f'ERROR [reporting_failed]: MSC could not write the log {envelope.location or ""}. Check its destination.\n')
         except (OSError, ValueError):
             pass  # A closed stderr must not replace the conversion error.
 
@@ -326,17 +375,23 @@ def cli_entrypoint(fn):
         failure_token = _sink_failure.set(_sink_failed)
         reserved_token = _reserved_outputs.set(frozenset())
         code = None
+        interrupted = None
+        request_exit = False
         try:
             try:
                 code = fn(*args, **kwargs)
+            except KeyboardInterrupt as error:
+                interrupted = error
+                code = 130
             except Exception as error:
-                from meta_standards_converter.diagnostics import RequestError
+                from meta_standards_converter.diagnostics import RequestError, ReportDestinationError
                 from .common import record_safe_cli_error
-                if isinstance(error, RequestError):
+                request_exit = isinstance(error, ReportDestinationError)
+                if isinstance(error, RequestError) and not request_exit:
                     sys.stderr.write('error: ' + str(error) + '\n')
                     raise SystemExit(2) from None
                 record_safe_cli_error(logging.getLogger(fn.__module__), error,
-                                      location=fn.__module__.rsplit('.', 1)[-1], stage='command')
+                                      location=getattr(error, 'location', None) or fn.__module__.rsplit('.', 1)[-1], stage='command')
                 code = 1
             for handler in session.get('handlers', ()):
                 if isinstance(handler, logging.FileHandler):
@@ -347,16 +402,22 @@ def cli_entrypoint(fn):
             failed = bool(session.get('reporting_failed'))
             if failed:
                 code = 1
-            console = next((h for h in session.get('handlers', ()) if isinstance(h, ConsoleHandler)), None)
+            console = next((h for h in session.get('handlers', ()) if isinstance(h, ConsoleHandler)), session.get('early_console'))
             if console is not None:
                 console.flush_repeats()
-                console.finish_command(code, failed)
+                console.finish_command(code, failed, interrupted=interrupted is not None)
+            if interrupted is not None:
+                raise interrupted
+            if request_exit:
+                raise SystemExit(2)
             return code
         finally:
             try:
                 for handler in session.get("handlers", ()):
                     session["logger"].removeHandler(handler)
                     handler.close()
+                if session.get("early_console"):
+                    session["early_console"].close()
                 if "previous" in session:
                     session["logger"].setLevel(session["previous"][0])
                     session["logger"].propagate = session["previous"][1]

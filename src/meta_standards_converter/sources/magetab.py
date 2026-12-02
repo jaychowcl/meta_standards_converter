@@ -105,7 +105,8 @@ class AEWebFetcher:
         idf = TextResource(idf_path.name, self._read_local(idf_path), str(idf_path))
         references = sdrf_sources or self._sdrf_references(idf.text)
         if not references:
-            raise ValueError(f"MAGE-TAB IDF {source} does not reference an SDRF.")
+            from ..converters.unified.contracts import InputError
+            raise InputError("missing_companion", "The IDF does not name an SDRF. Supply the matching file with --sdrf-source.", location=str(source))
         resources = []
         for reference in references:
             if self._is_http(reference):
@@ -122,7 +123,8 @@ class AEWebFetcher:
         idf = self._fetch_http(source)
         references = sdrf_sources or self._sdrf_references(idf.text)
         if not references:
-            raise ValueError(f"MAGE-TAB IDF {source} does not reference an SDRF.")
+            from ..converters.unified.contracts import InputError
+            raise InputError("missing_companion", "The IDF does not name an SDRF. Supply the matching file with --sdrf-source.", location=str(source))
         resources = [
             self._fetch_http(reference if self._is_http(reference) else urljoin(source, reference))
             for reference in references

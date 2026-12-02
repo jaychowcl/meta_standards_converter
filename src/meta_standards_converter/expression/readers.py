@@ -126,6 +126,7 @@ class AssetReader(Protocol):
 class ProcessedAssetReader:
     @measured("read_expression")
     def read(self, asset: Asset, *, orientation: str = "auto", localize):
+        from ..converters.unified.contracts import InputError
         if (
             underlying_suffix(asset.path) == ".mtx"
             and asset.features_path
@@ -214,6 +215,9 @@ class ProcessedAssetReader:
                 raise ValueError(f"Matrix {asset.path} is empty.")
             if not numpy.isfinite(raw).all() or (raw < 0).any():
                 raise ValueError(f"Matrix {asset.path} must contain finite nonnegative values.")
+            if orientation == "auto":
+                raise InputError("orientation_required", "The matrix orientation for this sample is ambiguous.",
+                                 location=asset.scope_id)
             if asset.study_scope and asset.role != "rnaseq_counts":
                 if orientation == "genes-by-observations" and asset.scope_id in values.columns:
                     values = values[[asset.scope_id]]
@@ -225,11 +229,6 @@ class ProcessedAssetReader:
                     raise ValueError(
                         f"Study matrix {asset.path} cannot be mapped to {asset.scope_id}."
                     )
-            if orientation == "auto":
-                raise ValueError(
-                    f"Matrix orientation for {asset.path} is ambiguous; specify "
-                    "genes-by-observations or observations-by-genes."
-                )
             if orientation == "genes-by-observations":
                 raw = raw.T
                 obs_names = values.columns.astype(str)

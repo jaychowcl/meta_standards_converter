@@ -165,4 +165,6 @@ def read_records(path, raw, packages):
             raise ValueError("package cardinality mismatch")
         return records
     except (ValueError, TypeError, KeyError, AttributeError) as exc:
-        raise ValueError(f"Invalid MSC receipt for {Path(path).name}: {exc}") from exc
+        from ..converters.unified.contracts import InputError
+        raise InputError('invalid_receipt', f"The review receipt {receipt.name} does not match {Path(path).name}.",
+                         location=str(receipt)) from exc
