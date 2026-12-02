@@ -45,12 +45,12 @@ msc-convert SRP224376 --out-type magetab --magetab-view curator --out magetabs -
 Open the `magetabs` folder where you ran the command. You can open both text files in a spreadsheet.
 
 - **IDF** (`.idf.txt`) describes the study, its contacts and protocols.
-- **SDRF** (`.sdrf.txt`) lists the samples and their associated files.
+- **SDRF** (`.sdrf.txt`) lists the samples and their primary file links.
 
 The terminal lists the files it saved and anything you need to check.
 
 - **complete** — The files are ready to review. Check any curator warnings.
-- **partial** — Open the listed files and check the warning before using them.
+- **partial** — Open the listed files. If MSC recovered an ArrayExpress study from ENA, check its sample annotations and protocol descriptions. The message shows how to import the originals.
 - **failed** — Read the error for the next step. If you need help, share the technical details at the end.
 
 <a id="main-options"></a>

@@ -63,9 +63,9 @@ The report distinguishes an empty field from a source value such as `unknown` or
 
 ## Recover ArrayExpress files
 
-An ArrayExpress accession normally uses the study's deposited IDF and SDRF. If BioStudies denies access or a required file is missing, MSC checks for an ENA study with an explicit link back to that accession. With a verified match, MSC can write valid **partial** files. The report and the IDF's `Comment[MSCSourceFallback]` identify the substitute source. ArrayExpress-specific annotations may still be missing.
+An ArrayExpress accession normally uses the study's deposited IDF and SDRF. If BioStudies denies access or a required file is missing, MSC checks for an ENA study with an explicit link back to that accession. With a verified match, MSC can write valid **partial** files. The report and the IDF's `Comment[MSCSourceFallback]` identify the substitute source. Check the sample annotations and protocol descriptions against the originals. The terminal lists the files written, identifies the ENA study and gives a local import command. The JSON report and verbose log also record the archive accessions, reason and available HTTP status.
 
-In the recorded conversions, BioStudies returned HTTP 403 for `E-MTAB-16245` and `E-MTAB-13162`. MSC used ENA studies `ERP185477` and `ERP149729`, respectively. Starting directly from `ERP185477` also looked for the linked ArrayExpress files. Its warning named `E-MTAB-16245` and reported the access denial. An explicit 403 requires checking access or obtaining the deposited files. The warning for a temporary provider problem gives its own retry guidance.
+In the recorded conversions, BioStudies returned HTTP 403 for `E-MTAB-16245` and `E-MTAB-13162`. MSC used ENA studies `ERP185477` and `ERP149729`, respectively. Starting directly from `ERP185477` also looked for the linked ArrayExpress files. Its warning named `E-MTAB-16245` and reported the access denial. When a linked deposit is accessible, MSC identifies the deposited IDF and SDRF used for the matched study. An explicit 403 requires checking access or obtaining the deposited files. The warning for a temporary provider problem gives its own retry guidance.
 
 If you have the original files, run this command in their folder. Replace `study.idf.txt` and `study.sdrf.txt` with their actual names.
 
@@ -79,22 +79,22 @@ Loading a verified ENA substitute can also happen with enrichment off. Re-export
 
 **Which protocols should I see?** Look in the IDF's `Protocol Type` and `Protocol Term Accession Number` rows. MSC supplies the sample collection protocol (`EFO_0005518`) and, for sequencing workflows, the nucleic acid sequencing protocol (`EFO_0004170`). The SDRF uses the corresponding protocol names in `Protocol REF`. A protocol type and accession identify the step. Its description can remain blank when the source gives no method. [Protocol handling](codebase.md#required-protocol-completion)
 
-**Why is `Comment[AEExperiment]` blank?** MSC preserves an explicitly supplied value. For an SRA study such as SRP224376 that supplies none, the field stays blank.
+**Where is the experiment type?** Read `Comment[AEExperimentType]`. MSC preserves deposited values. For sequencing studies it can fill the row from the strategy and name of each library. SRP224376 has libraries labelled `mRNAs` and `ncRNAs`, so its IDF lists both `RNA-seq of coding RNA` and `RNA-seq of non coding RNA`. Check the library record when MSC reports an ambiguous type. The separate legacy `Comment[AEExperiment]` field carries a value only when supplied.
 
 **Where does `Description` appear?** Within each source, sample or extract block, MSC places `Description` before that block's first `Material Type` when both are present. If the study supplies just one of them, MSC keeps that field. For example, the recorded SRP224376 SDRF includes `Description` and omits `Material Type`.
 
-**Where can an ontology accession be lost?** For duplicate experimental designs and factors, the IDF takes the qualifiers on the first declaration. In a GEO-primary merge, an existing tissue or organism value can prevent MSC from carrying over a matching linked term accession or taxonomy ID. In the recorded ENA study ERP000263, standard enrichment selected linked ArrayExpress sex labels for three samples. Their sample records retained the PATO accessions. The SDRF omitted them. The `off` and `curators` enrichment presets retained those accessions in both SDRF views.
+**How are ontology terms chosen?** MSC completes a design or factor from a compatible declaration of the same term. It flags conflicting declarations for review. For a matched sample and channel, it can also fill a tissue accession or organism taxon from the linked record. In ERP000263 the selected `male` and `female` values retain their BioSamples PATO accessions on the corresponding `Sex` fields in both SDRF views.
 
 <a id="magetab-curator-view"></a>
 ### Choosing the SDRF view
 
 The short guide requests `--magetab-view curator`. The default `detailed` view includes the full run-file inventory. Both views keep the primary filenames and links. To compare views from the same saved JSON, choose a different output folder for each and use `--enrichment off --no-expand-studies`.
 
-**Why are there fewer columns?** In the curator view, a generic `missing` in an optional characteristic becomes blank. The column is removed only if every row is blank and it has no meaningful unit, ontology term or other qualifier. Required characteristics and specific reasons such as `not collected` are retained. MSC also hides redundant FASTQ format, role, size and checksum fields and repeated archive or submitted-file records that the primary reads cover. A BAM with the only usable link or a role that identifies an index read stays visible. The saved study JSON retains the underlying evidence.
+**Why are there fewer columns?** In the curator view, a generic `missing` in an optional characteristic becomes blank. The column is removed only if every row is blank and it has no meaningful unit, ontology term or other qualifier. Required characteristics and specific reasons such as `not collected` are retained. The curator view hides every occurrence of FASTQ `FORMAT`, `ROLE`, `BYTES` and `MD5`. It also hides `NAME`, `URI`, `FORMAT`, `ROLE`, `BYTES` and `MD5` for both `ARCHIVE_FILE` and `SUBMITTED_FILE`. This includes populated fields for distinct files such as BAMs. Use the detailed view or saved JSON to inspect that inventory.
 
 **Which FASTQ links are primary?** Look in `Comment[FASTQ_URI]`. For example, the first mate of run SRR10231776 has the link `ftp://ftp.sra.ebi.ac.uk/vol1/fastq/SRR102/076/SRR10231776/SRR10231776_1.fastq.gz`. The second mate has its own row. Both SDRF views of SRP224376 contained the same 144 primary ENA FTP entries across 96 runs.
 
-MSC checks mates, lanes and index reads within each sample, experiment, run and workflow. When the preferred set is incomplete, MSC can select a verified complete alternative. If it cannot establish a single complete set, it retains the distinct inventories and warns. Each primary file keeps its own link, size and checksum in the detailed export.
+MSC checks mates, lanes and index reads within each sample, experiment, run and workflow. When the preferred set is incomplete, MSC can select a verified complete alternative. If it cannot establish a single complete set, it warns and preserves the distinct inventories in the detailed view and saved JSON. Each primary file keeps its own link, size and checksum in the detailed export.
 
 ## Archive examples
 
