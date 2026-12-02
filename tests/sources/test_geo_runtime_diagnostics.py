@@ -42,6 +42,7 @@ def test_archive_limit_retains_observation_and_guard():
     receipt = diagnose(error.value, stage='retrieval')
     assert receipt.code == 'retrieval_size_limit'
     assert receipt.to_dict()['resource_guard'] == {'guard':'xml_member','observed':217,'limit':100,'unit':'bytes'}
+    assert receipt.source_identity['accession']=='GSE1' and len(receipt.source_identity['archive_sha256'])==64
     assert 'xml_member' in receipt.message and '217' in receipt.message and '100' in receipt.message
 
 
@@ -62,6 +63,18 @@ def test_unchanged_malformed_series_uses_conditional_fetch_and_keeps_diagnostic(
         GEOWebFetcher(requester=client).fetch_gse_miniml('GSE1')
     assert client.get.call_args.kwargs['headers']=={'If-None-Match':'"rev1"'}
     assert error.value.position == (2,7) and observed == [previous]
+
+
+def test_changed_parser_revisits_identical_bytes_without_a_conditional_request(monkeypatch):
+    from meta_standards_converter.sources import geo
+    text = '<MINiML/>'
+    loader = fetcher(text)
+    prior = {'source_sha256':hashlib.sha256(text.encode()).hexdigest(), 'etag':'"one"', 'parser_version':1}
+    monkeypatch.setattr(geo, 'GEO_XML_PARSER_VERSION', 2)
+    seen = []
+    with geo.revalidate_geo_source('GSE1', prior, seen.append):
+        assert loader.fetch_gse_miniml('GSE1') == text
+    assert 'headers' not in loader.requester.get.call_args.kwargs and seen == [None]
 
 
 def test_new_validator_allows_corrected_source():

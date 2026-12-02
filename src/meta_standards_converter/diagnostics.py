@@ -265,7 +265,7 @@ def diagnose(error, *, stage, provider=None, item_id=None, location=None, severi
     return Diagnostic(code, message, stage, severity, action=action,
                       provider=envelope.provider, operation=issue.operation if issue else ("study_lookup" if code == "source_no_public_records" else None),
                       location=safe_location, correlation_id=envelope.correlation_id, http_status=envelope.http_status, validation_detail=detail or None,
-                      resource_guard=resource_guard)
+                      resource_guard=resource_guard, source_identity=getattr(error, 'geo_source_identity', None))
 
 
 def enrich(diagnostic):

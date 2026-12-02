@@ -36,6 +36,7 @@ from meta_standards_converter.xml_safety import MeasuredSizeLimit, parse_xml, st
 
 logger = logging.getLogger(__name__)
 MAX_GEO_ARCHIVE_MEMBERS = 10_000
+GEO_XML_PARSER_VERSION = 1
 
 
 _revalidation = ContextVar("geo_parse_revalidation", default=None)
@@ -54,6 +55,7 @@ def _unchanged_parse_error(previous):
     error = ET.ParseError("Previously recorded malformed GEO XML is unchanged")
     error.source_sha256 = previous["source_sha256"]
     error.position = (previous.get("line", 0), previous.get("column", 0))
+    error.geo_source_identity = previous.copy()
     return error
 
 
@@ -68,6 +70,29 @@ def _normalise_archive_member_name(name: str) -> str:
     if not parts or any(part in {"", ".", ".."} for part in parts):
         raise GEOArchiveFormatError("GEO archive contains an unsafe path.")
     return PurePosixPath(*parts).as_posix()
+
+
+@contextmanager
+def _source_archive(response, accession, declared_bytes):
+    with tempfile.NamedTemporaryFile(suffix=".tgz") as archive:
+        try:
+            yield archive
+        except Exception as error:
+            identity = {'accession':accession, 'declared_bytes':declared_bytes}
+            for field, header in (('etag','ETag'),('last_modified','Last-Modified')):
+                value=response.headers.get(header)
+                if isinstance(value,str) and value.isascii() and value.isprintable() and len(value)<=256:
+                    identity[field]=value
+            archive.flush()
+            if declared_bytes > 0 and archive.tell() == declared_bytes:
+                archive.seek(0)
+                identity['archive_sha256'] = hashlib.file_digest(archive,'sha256').hexdigest()
+            error.geo_source_identity=identity
+            raise
+        finally:
+            close=getattr(response,'close',None)
+            if callable(close):
+                close()
 
 
 class GEOWebFetcher:
@@ -137,9 +162,10 @@ class GEOWebFetcher:
         # use url to fetch miniml file
         registration = _revalidation.get()
         prior, remember = registration[1:] if registration and registration[0] == gse else ({}, None)
+        same_parser = prior.get('parser_version', 1) == GEO_XML_PARSER_VERSION
         headers = {}
         for field, header in (("etag", "If-None-Match"), ("last_modified","If-Modified-Since")):
-            value = prior.get(field)
+            value = prior.get(field) if same_parser else None
             if isinstance(value, str) and 0 < len(value) <= 256 and value.isascii() and value.isprintable():
                 headers[header] = value
         response = self.requester.get(url, stream=True, **({"headers":headers} if headers else {}))
@@ -163,7 +189,7 @@ class GEOWebFetcher:
 
         # Stream the archive to disk, then inspect every member without
         # extracting paths onto the filesystem.
-        with tempfile.NamedTemporaryFile(suffix=".tgz") as archive:
+        with _source_archive(response, gse, declared_bytes) as archive:
             archive_bytes = stream_limited_response(
                 response,
                 archive,
@@ -237,15 +263,17 @@ class GEOWebFetcher:
         limit = self.resource_profile.max_xml_bytes
         if parser_limit is not None:
             limit = min(limit, parser_limit)
-        if prior.get("source_sha256") and hashlib.sha256(encoded).hexdigest() == prior["source_sha256"]:
+        if same_parser and prior.get("source_sha256") and hashlib.sha256(encoded).hexdigest() == prior["source_sha256"]:
             remember(prior)
             raise _unchanged_parse_error(prior)
         try:
             root = parse_xml(encoded, max_bytes=limit)
         except ET.ParseError as error:
             error.source_sha256 = hashlib.sha256(encoded).hexdigest()
+            error.geo_source_identity = dict(accession=gse, parser_version=GEO_XML_PARSER_VERSION,
+                                             source_sha256=error.source_sha256,line=error.position[0],column=error.position[1])
             if remember:
-                signature = dict(source_sha256=error.source_sha256, line=error.position[0], column=error.position[1])
+                signature = dict(source_sha256=error.source_sha256, parser_version=GEO_XML_PARSER_VERSION, line=error.position[0], column=error.position[1])
                 for field, header in (("etag","ETag"), ("last_modified","Last-Modified")):
                     value = response.headers.get(header)
                     if isinstance(value, str) and 0 < len(value) <= 256 and value.isascii() and value.isprintable():
@@ -263,8 +291,7 @@ class GEOWebFetcher:
             time.monotonic() - started,
         )
 
-        text = encoded.decode("utf-8")
-        return root if parser_limit is not None else text
+        return root if parser_limit is not None else encoded.decode("utf-8")
 
 
 from meta_standards_converter.miniml.geo_parser import GEOParser

@@ -689,3 +689,5 @@ canonical guide together when an interface, workflow, or contract changes.
   purpose: Pure experiment-preserving selection, versioned analysis/context roles, scalar provenance and repaired source experiment/protocol/taxonomy projection.
   keywords: MINiMLSampleSelection, select_miniml_samples, sample_role, selection_content_fingerprint, msc_sample_selection, context, closure, taxid, feature_extraction, MSC-LIVE-001, MSC-LIVE-002, MSC-LIVE-003
   link: [Open section](codebase.md#sample-selection-and-fidelity)
+
+- [GEO failure identity and scoped preparation recovery](codebase.md#geo-failure-identity-and-scoped-preparation-recovery)

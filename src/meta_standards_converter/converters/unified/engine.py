@@ -156,6 +156,11 @@ class Converter:
         from ...metadata.species import screen
         return screen(self, accession, required_sample_taxon, resource_profile)
 
+    def retry_preparation_operation(self, request, *, resource_profile="standard"):
+        """Perform the single provider operation bound to a saved preparation receipt."""
+        from .repair import fetch_operation
+        return fetch_operation(self, request, resource_profile)
+
     def retry_ena_file_report(self, descriptor, runs, *, resource_profile="standard"):
         """Retrieve verified file metadata for one previously recorded ENA operation."""
         from ...sources.insdc import INSDCWebfetcher

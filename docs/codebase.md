@@ -7615,3 +7615,11 @@ Definition-level contracts for the shared routines above:
 - `meta_standards_converter.metadata.source_fidelity.organism_annotations`: [source_fidelity.py](../src/meta_standards_converter/metadata/source_fidelity.py), as specified above.
 - `meta_standards_converter.metadata.source_fidelity.project_supplied_identifiers`: [source_fidelity.py](../src/meta_standards_converter/metadata/source_fidelity.py), as specified above.
 - `meta_standards_converter.metadata.protocol_types.protocol_type_family`: [protocol_types.py](../src/meta_standards_converter/metadata/protocol_types.py), as specified above.
+
+## GEO failure identity and scoped preparation recovery
+
+GEO parse failures record the XML hash, parser revision and position. The loader can revalidate an unchanged response using an ETag or Last-Modified. Archive guards retain the measured value and configured ceiling. A rejected declared length can be recorded before any body bytes arrive. Fully downloaded archives have a digest on structural guard failures.
+
+`converters/unified/repair.py` binds a transient provider cause to a saved SRA sample refresh, publication identifier or explicit GEO family edge. A repair merges the verified fields into the saved package. Conflicting sample identities, permanent provider failures and unaccounted family members remain unresolved. The AnnData writer encodes each parameter owner list as a JSON array string and records `uns["msc_assay"]["owners_encoding"]`. Decode individual cells with `json.loads` to recover order and cardinality.
+
+Run `pytest tests/sources/test_geo_runtime_diagnostics.py tests/sources/test_preparation_repair.py tests/metadata/test_harmonization_overrides.py`.
