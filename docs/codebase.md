@@ -5069,14 +5069,17 @@ with one confidently identified animal species outside the requested taxon
 can be excluded. Mixed species, conflicting annotations and missing evidence
 proceed to conversion.
 
-Study literature cross-references with identifiers and no direct citation produce
-one `curation_publication_candidate` per distinct paper. The assessment also
-checks the IDF display contacts for compatible richer/sparser pairs and reports
-their package-local contributor IDs in `curation_probable_duplicate`. Curators
-can confirm either relationship in a saved package. The JSON report includes
-`curation.review` with publication identifiers, title and source, or with the
-two groups of contributor IDs. The [curator checklist](curators-reference.md#curation-warnings)
-describes the fields and the review procedure.
+The IDF and curation assessment select citations with `miniml.citations.select_citations`.
+Within each owner, direct study records have precedence, followed by declared PMIDs,
+citations and archive literature relations. Matching validated identifiers allow
+missing fields to be completed and preserve one IDF column per paper. Conflicting
+identifiers produce `curation_publication_conflict`. A PMCID alone produces
+`curation_publication_unrepresented` when no bibliographic field is available for
+the IDF. The original assertions and their source locations stay in the package.
+The assessment also reports compatible richer/sparser display contacts with
+package-local contributor IDs in `curation_probable_duplicate`. The
+[curator checklist](curators-reference.md#curation-warnings) describes how to
+review these findings.
 
 `Converter._prepare` validates the prepared packages, then calls
 `meta_standards_converter.metadata.curation.assess_curation` once per package before destination rendering.
@@ -5832,9 +5835,11 @@ source record, so one output value cannot erase two supplied occurrences.
 Direct source publication assertions remain in scoped `pubmed_publication` lists.
 ENA external literature mappings instead use publication-bearing `relation[]` with
 type `literature cross-reference` and `reference_source`, preserving study, sample,
-run or associated-record scope. They are hydrated without being promoted to IDF
-study-publication rows. Contradictory identifiers and references without an explicit
-owner remain unresolved metadata with diagnostics. PubMed residual records retain
+run or associated-record scope. Study-owned links supply IDF publication rows.
+When publication enrichment is enabled, MSC can complete structured literature
+links on GEO, ArrayExpress and native sequencing records. Each paper stays with
+its owner during lookup, export and curation. Contradictory identifiers and
+references without an explicit owner remain unresolved metadata with diagnostics. PubMed residual records retain
 their PMID in the envelope; residual cross-reference siblings retain identifying
 context. Exact DOI/PMCID resolution preserves the evidence category.
 
@@ -6422,6 +6427,10 @@ Supporting audited mapping and export callables:
 | `meta_standards_converter.miniml.protocol_text.comparable_protocol_text` | `comparable_protocol_text(value)` |
 | `meta_standards_converter.miniml.publication_identifiers.valid_pubmed_ids` | `valid_pubmed_ids(values)` |
 | `meta_standards_converter.miniml.publication_identifiers.publication_identity` | `publication_identity(publication)` returns validated PMID/DOI/PMCID keys for local citation joins without retrieval or descriptive matching. |
+| `meta_standards_converter.miniml.publication_identifiers.relation_owner` | `relation_owner(relation)` identifies child-scoped literature evidence. |
+| `meta_standards_converter.miniml.citations.Citation` | Selected bibliographic fields, source location, owner and review status. |
+| `meta_standards_converter.miniml.citations.publication_components` | `publication_components(identities)` groups overlapping validated identifiers in source order. |
+| `meta_standards_converter.miniml.citations.select_citations` | `select_citations(entity, details=())` selects stored papers and identifies conflicts for IDF export and curation. |
 | `meta_standards_converter.miniml.publication_identifiers.clean_publication_identifiers` | `clean_publication_identifiers(data)` |
 | `meta_standards_converter.miniml.reference_targets.parse_reference_targets` | `parse_reference_targets(database, literal, verified_ranges=())` |
 | `meta_standards_converter.sources.archive_publications.resolve_identifier` | `resolve_identifier(kind, value, http)` |

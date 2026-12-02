@@ -110,27 +110,26 @@ class MINiMLEnricher:
         self._identifier_http = None
         from ..miniml.publication_identifiers import clean_publication_identifiers
         invalid_records = clean_publication_identifiers(mutable)
-        if mutable.get("source", {}).get("format") in {"SRA", "ENA"}:
+        native = mutable.get("source", {}).get("format") in {"SRA", "ENA"}
+        if publications:
             self._publication_cache = {}
+            self.enrich_pubmed(data=mutable, fill_missing=native, session=session)
+            children = [entity for sample in mutable.get('sample', [])
+                        for entity in (sample, *sample.get('sra_run', []))]
+            if native:
+                for child in children:
+                    if child.get('pubmed_publication') or child.get('pubmed_id'):
+                        self.enrich_pubmed({'series': child}, fill_missing=True, session=session)
+            for owner in [mutable.get('series', {}), *children]:
+                for relation in owner.get('relation', []):
+                    if paper := relation.get('publication'):
+                        self.enrich_pubmed({'series': {'pubmed_publication': [paper]}}, fill_missing=True, session=session)
+            del self._publication_cache
+        if native:
             from meta_standards_converter.miniml.archive_entities import declare_ontologies
             from meta_standards_converter.miniml.archive_residuals import finalize, source_records
-            if publications:
-                self.enrich_pubmed(data=mutable, fill_missing=True, session=session)
-            for sample in mutable.get('sample', []):
-                for entity in [sample, *sample.get('sra_run', [])]:
-                    if publications and (entity.get('pubmed_publication') or entity.get('pubmed_id')):
-                        self.enrich_pubmed({'series':entity}, fill_missing=True, session=session)
-            owners = [mutable.get('series', {})]
-            owners.extend(entity for sample in mutable.get('sample', []) for entity in [sample, *sample.get('sra_run', [])])
-            for owner in owners:
-                for relation in owner.get('relation', []):
-                    if publications and relation.get('publication'):
-                        self.enrich_pubmed({'series':{'pubmed_publication':[relation['publication']]}}, fill_missing=True, session=session)
-            del self._publication_cache
             declare_ontologies(mutable)
             return finalize(mutable, source_records(package) + invalid_records)
-        if publications:
-            self.enrich_pubmed(data=mutable, session=session)
         if run_metadata:
             self.enrich_sra(data=mutable, session=session)
         series = mutable.get("series") if isinstance(mutable.get("series"), dict) else {}
@@ -182,8 +181,10 @@ class MINiMLEnricher:
             return data
         if fill_missing:
             publications = series.setdefault('pubmed_publication', [])
+            from ..miniml.publication_identifiers import relation_owner
             pubmed_ids = valid_pubmed_ids([*pubmed_ids, *[p.get('pubmed_id') for p in publications],
-                *[r.get('target') for r in series.get('relation', []) if str(r.get('type', '')).lower() == 'pubmed']])
+                *[r.get('target') for r in series.get('relation', [])
+                  if str(r.get('type', '')).lower() == 'pubmed' and relation_owner(r) is None]])
             if not pubmed_ids:
                 return data
             series['pubmed_id'] = pubmed_ids

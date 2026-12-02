@@ -11,6 +11,18 @@ from copy import deepcopy
 from ..sources.archive_publications import citation_identifier
 
 
+def relation_owner(relation):
+    """Return an explicitly scoped child; an unscoped relation belongs to its enclosing entity."""
+    owners = ('sample', 'experiment', 'run', 'analysis', 'assembly')
+    for owner in owners:
+        if ref := relation.get(owner + '_ref'):
+            return owner, ref
+    for owner in owners:
+        if str(relation.get('type') or '').casefold() == owner + ' publication':
+            return owner, owner
+    return None
+
+
 def publication_identity(publication):
     """Validated citation identifiers for local joins; no descriptive matching."""
     result = {}
@@ -65,12 +77,14 @@ def clean_publication_identifiers(data):
             if str(relation.get('type', '')).casefold() == 'pubmed' and not valid_pubmed_ids([relation.get('target')]):
                 retain(relation.get('target'))
                 citation = relation.get('publication')
-                if isinstance(citation, dict) and citation not in entity.setdefault('pubmed_publication', []):
+                if (isinstance(citation, dict) and relation_owner(relation) is None
+                        and citation not in entity.setdefault('pubmed_publication', [])):
                     entity['pubmed_publication'].append(deepcopy(citation))
                 siblings = {k:deepcopy(v) for k,v in relation.items() if k != 'publication'}
                 records.append({'provider':provider, 'kind':'invalid_publication_identifier', 'accession':identity,
                                 'metadata':{'relation':siblings}})
         if 'relation' in entity:
             entity['relation'] = [r for r in entity['relation'] if str(r.get('type', '')).casefold() != 'pubmed'
-                                  or valid_pubmed_ids([r.get('target')])]
+                                  or valid_pubmed_ids([r.get('target')])
+                                  or (relation_owner(r) is not None and isinstance(r.get('publication'), dict))]
     return records

@@ -436,53 +436,18 @@ class IDFConstructor():
         return parsed.date().isoformat()
 
     def _idf_publications(self, data: dict, publication_details=()) -> list:
-        """
-        Extracts publication information from MINiML JSON using JSONHandler.
-        """
-        handler = JSONHandler()
-        enriched_publications = [
-            publication
-            for publication in handler._from_path(data, "series.pubmed_publication.*")
-            if isinstance(publication, dict)
-        ]
-        if enriched_publications:
-            return [
-                ["PubMed ID", *[publication.get("pubmed_id") for publication in enriched_publications]],
-                ["Publication DOI", *[publication.get("doi") for publication in enriched_publications]],
-                ["Publication Author List", *[publication.get("author_list") for publication in enriched_publications]],
-                ["Publication Title", *[publication.get("title") for publication in enriched_publications]],
-                ["Publication Status", *[publication.get("status") for publication in enriched_publications]],
-                ["Publication Status Term Source REF", *[publication.get("status_term_source_ref") for publication in enriched_publications]],
-                ["Publication Status Term Accession Number", *[publication.get("status_term_accession_number") for publication in enriched_publications]],
-            ]
+        """Project the same entity-bound study citations used by curation."""
+        from ..miniml.citations import IDF_FIELDS, select_citations
 
-        pubmed_ids = [
-            pubmed_id
-            for pubmed_id in handler._from_path(data, "series.pubmed_id.*")
-            if pubmed_id
-        ]
-        if not pubmed_ids:
+        papers = []
+        details = iter(publication_details or ())
+        for series in self._as_list(data.get("series")):
+            if isinstance(series, dict):
+                papers.extend(citation.fields for citation in select_citations(series, details)
+                              if citation.owner is None and citation.represented)
+        if not papers:
             logger.debug("PubMed lookup skipped: no PubMed ID found in series metadata.")
-
-        if not publication_details:
-            publication_details = [(None,) * 6 for _ in pubmed_ids]
-
-        doi = [d[0] for d in publication_details]
-        author_list = [d[1] for d in publication_details]
-        title = [d[2] for d in publication_details]
-        status = [d[3] for d in publication_details]
-        status_term_source_ref = [d[4] for d in publication_details]
-        status_term_accession_number = [d[5] for d in publication_details]
-
-        return [
-            ["PubMed ID", *pubmed_ids],
-            ["Publication DOI", *doi],
-            ["Publication Author List", *author_list],
-            ["Publication Title", *title],
-            ["Publication Status", *status],
-            ["Publication Status Term Source REF", *status_term_source_ref],
-            ["Publication Status Term Accession Number", *status_term_accession_number],
-        ]
+        return [[label, *[paper.get(key) for paper in papers]] for label, key in IDF_FIELDS.items()]
 
     def _idf_experiments(self, data: dict) -> list:
         """

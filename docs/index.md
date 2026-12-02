@@ -480,7 +480,7 @@ For warnings, missing information, archive-specific examples and platform select
   title: Final metadata curation assessment
   anchor: curation-assessment
   purpose: Network-free final-package checklist, additive advisory diagnostics and lookup evidence without changing scientific output or conversion status.
-  keywords: curator warnings, missing metadata, reported_unknown, publication, PubMed, contacts, characteristics, factors, protocols, assays, run identifiers, scan alias, assay path index, lookup_no_match, CurationContext, report-json, verbose, publication_candidate, probable_duplicate, msc_identity.same_as
+  keywords: curator warnings, missing metadata, reported_unknown, publication, PubMed, contacts, characteristics, factors, protocols, assays, run identifiers, scan alias, assay path index, lookup_no_match, CurationContext, report-json, verbose, study literature link, select_citations, publication_conflict, publication_unrepresented, probable_duplicate, msc_identity.same_as
   link: [Implementation](codebase.md#curation-assessment); [Curator review steps](curators-reference.md#curation-warnings)
 
 - id: operational-events-v1

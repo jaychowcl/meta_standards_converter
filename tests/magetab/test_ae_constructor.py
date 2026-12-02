@@ -1007,7 +1007,7 @@ class TestIDFConstructor(unittest.TestCase):
 
     def test_idf_publications_debug_when_pubmed_lookup_has_no_pubmed_id(self):
         with self.assertLogs("meta_standards_converter.magetab.idf", level="DEBUG") as logs:
-            rows = IDFConstructor()._idf_publications({"series": {}})
+            rows = IDFConstructor()._idf_publications({"series": {}}, publication_details=None)
 
         self.assertEqual(["PubMed ID"], self.row(rows, "PubMed ID"))
         self.assertTrue(any("no PubMed ID found" in message for message in logs.output))

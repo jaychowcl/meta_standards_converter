@@ -218,7 +218,7 @@ def test_external_literature_is_distinct_from_direct_publications_and_hydrated()
     assert relation['publication']['title']=='Fetched title'
     assert relation['reference_source']=='EuropePMC'
     rows={r[0]:r[1:] for r in render(result)}
-    assert rows['PubMed ID']==['456']
+    assert rows['PubMed ID']==['456','123']
 
 
 def test_sample_external_citation_hydrates_without_promoting_study_assertion():

@@ -153,63 +153,27 @@ class _Assessment:
                 self.companions(item, path + '/' + str(i), kind, identity)
 
     def publications(self, entity, path, kind, identity, *, required=False):
-        from ..sources.archive_publications import citation_identifier
-        pubs = [(p, f'{path}/pubmed_publication/{i}', True, identity)
-                for i, p in enumerate(entity.get('pubmed_publication', [])) if missing_reason(p) != 'missing']
-        known = {tuple(publication_identity(p).items()) for p, *_ in pubs}
-        pmids = {publication_identity(p).get('pubmed_id') for p, *_ in pubs}
-        # Keep exact locations for unhydrated IDs and unstructured citations.
-        for i, value in enumerate(_items(entity.get('pubmed_id'))):
-            pub = citation_identifier('pubmed', value) or {'pubmed_id': value}
-            if pub.get('pubmed_id') not in pmids and not missing_reason(value):
-                pubs.append((pub, f'{path}/pubmed_id/{i}', False, identity))
-                pmids.add(pub.get('pubmed_id'))
-        if not pubs:
-            for i, value in enumerate(_items(entity.get('citation'))):
-                if missing_reason(value) != 'missing':
-                    pub = value if isinstance(value, Mapping) else citation_identifier('url', value)
-                    pubs.append((pub, f'{path}/citation/{i}', isinstance(value, Mapping), identity))
-        has_direct_citation = bool(pubs)
-        candidates = []
-        for i, relation in enumerate(entity.get('relation', [])):
-            pub = relation.get('publication')
-            if not isinstance(pub, Mapping):
-                pub = citation_identifier(relation.get('type'), relation.get('target'))
-            if not pub:
-                continue
-            ids = publication_identity(pub)
-            scope = next((relation[k] for k in ('sample_ref', 'run_ref', 'experiment_ref', 'analysis_ref', 'assembly_ref')
-                          if relation.get(k)), identity)
-            if scope == identity and ids and (tuple(ids.items()) in known or
-                    ids.get('pubmed_id') and ids['pubmed_id'] in pmids):
-                continue
-            supplied = isinstance(relation.get('publication'), Mapping)
-            pubs.append((pub, f'{path}/relation/{i}/' + ('publication' if supplied else 'target'), supplied, scope))
-            if scope == identity and relation.get('type') == 'literature cross-reference':
-                if ids:
-                    candidates.append((ids, pub, pubs[-1][1], relation.get('reference_source')))
-            elif scope == identity:
-                has_direct_citation = True
-        if required and not has_direct_citation and candidates:
-            # The most complete occurrence supplies the location and bibliographic details.
-            seen = []
-            for ids, pub, location, source in sorted(candidates, key=lambda c: (len(c[0]), bool(c[1].get('title'))), reverse=True):
-                if any(ids.keys() & other.keys() and all(ids[k] == other[k] for k in ids.keys() & other.keys())
-                       for other in seen):
-                    continue
-                seen.append(ids)
-                labels = {'pubmed_id': 'PMID', 'doi': 'DOI', 'pmcid': 'PMCID'}
-                identifiers = ', '.join(f'{labels[key]} {value}' for key, value in ids.items())
-                self.add('publication.citation', 'publication_candidate', location, kind, identity,
-                         message=f'{source or "External literature"}: {identifiers}. {pub.get("title") or ""}'.strip(),
-                         review={'identifiers': ids, 'title': pub.get('title'), 'source': source},
-                         action='Check whether this paper describes the study. Add a confirmed record to series.pubmed_publication.')
-        elif required and not has_direct_citation:
+        from ..miniml.citations import select_citations
+
+        citations = select_citations(entity)
+        if required and not any(c.owner is None for c in citations):
             self.check(None, 'publication.citation', path + '/pubmed_publication', kind, identity,
                 action='Check the source for a linked paper or confirm that no publication is available.',
                 lookup_status='disabled' if self.publications_disabled else None)
-        for i, (pub, location, supplied, scope) in enumerate(pubs):
+        for i, citation in enumerate(citations):
+            pub, location, supplied = citation.fields, path + citation.path, citation.structured
+            scope = citation.owner[1] if citation.owner else identity
             ids = publication_identity(pub)
+            if citation.issue:
+                identifier = ', '.join(ids.values())
+                if citation.issue == 'publication_conflict':
+                    message = f'Conflicting publication identifiers at {location}: {identifier}.'
+                    action = 'Check the identifiers against the deposited citation before combining these records.'
+                else:
+                    message = f'{identifier} has no publication metadata that can appear in an IDF row.'
+                    action = 'Supply a verified PMID, DOI or bibliographic details for this PMCID.'
+                self.add('publication.citation', citation.issue, location, kind, scope,
+                         message=message, action=action, review={'identifiers': ids})
             publication_id = str(pub.get('pubmed_id') or pub.get('doi') or pub.get('pmcid') or i)
             pub_identity = f'{scope}/publication[{publication_id}]'
             evidence = [self.lookups[k, v] for k, v in ids.items() if (k, v) in self.lookups]

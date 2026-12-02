@@ -120,22 +120,19 @@ class _Groups:
             condition = {'missing': 'missing', 'reported_unknown': 'reported as unknown',
                          'lookup_no_match': 'not resolved by lookup',
                          'lookup_incomplete': 'incomplete in the lookup response'}.get(reason, reason.replace('_', ' '))
-            if reason == 'publication_candidate':
-                description = f"{len(values)} candidate publication{'s' if len(values) != 1 else ''} for study attribution"
-            elif reason == 'probable_duplicate':
+            if reason == 'probable_duplicate':
                 description = f"{len(values)} possible duplicate contact pair{'s' if len(values) != 1 else ''}"
             else:
                 description = f'{label} {condition} in {count} {noun}'
             if not self.verbose:
                 examples = list(dict.fromkeys(d['curation']['entity_id'] for d in values))[:3]
                 evidence = []
-                if reason in {'publication_candidate', 'probable_duplicate', 'supplied_evidence_requires_review'}:
+                if reason in {'publication_conflict', 'publication_unrepresented', 'probable_duplicate', 'supplied_evidence_requires_review'}:
                     evidence = list(dict.fromkeys(d['message'] for d in values))[:3]
                 statuses = sorted({d['curation']['lookup_status'] for d in values if d['curation'].get('lookup_status')})
                 if statuses:
                     evidence.append('Lookup: ' + ', '.join(s.replace('_', ' ') for s in statuses) + '.')
-                action = {'publication_candidate': 'Check whether the paper describes the study before adding it to the IDF.',
-                          'probable_duplicate': 'Confirm that both records describe the same person before combining their contact details.'}.get(reason, first['action'])
+                action = {'probable_duplicate': 'Confirm that both records describe the same person before combining their contact details.'}.get(reason, first['action'])
                 yield f"  [{first['code']}] {dataset}: {description} ({', '.join(examples)}). " + ' '.join([*evidence, action])
                 continue
             yield f"  WARNING [{first['code']}] {dataset}: {description}."
@@ -144,8 +141,8 @@ class _Groups:
             if lookup_states:
                 yield '    Lookup: ' + '; '.join(f'{provider} {status}'.strip().replace('_', ' ')
                                                 for provider, status in lookup_states) + '.'
-            chosen = values if self.detailed or reason == 'publication_candidate' else values[:3]
-            if reason in {'publication_candidate', 'probable_duplicate', 'supplied_evidence_requires_review'}:
+            chosen = values if self.detailed else values[:3]
+            if reason in {'publication_conflict', 'publication_unrepresented', 'probable_duplicate', 'supplied_evidence_requires_review'}:
                 for finding in chosen:
                     yield f"    {finding['message']}"
                     for group in finding['curation'].get('review', {}).get('contributor_groups', ()):

@@ -154,24 +154,9 @@ def _merge_publications(current, incoming, prefer, *, issues=None, scope='entity
 
     # Validate the original inventory before accepting any new identity. Two
     # individually compatible rows can otherwise bridge different native papers.
-    parents = list(range(len(inventory)))
-
-    def root(index):
-        while parents[index] != index:
-            parents[index] = parents[parents[index]]
-            index = parents[index]
-        return index
-
-    owners = {}
-    for index, identity in enumerate(inventory):
-        for identifier in identity.items():
-            if identifier in owners:
-                parents[root(index)] = root(owners[identifier])
-            else:
-                owners[identifier] = index
-    components = {}
-    for index in range(len(inventory)):
-        components.setdefault(root(index), []).append(index)
+    from ..miniml.citations import publication_components
+    components = publication_components(inventory)
+    component_ids = {i: group[0] for group in components for i in group}
 
     def details_conflict(i, j):
         left, right = incoming[i], incoming[j]
@@ -183,7 +168,7 @@ def _merge_publications(current, incoming, prefer, *, issues=None, scope='entity
         return differing or bool(a and b and not a & b)
 
     conflicted = set()
-    for members in components.values():
+    for members in components:
         added = [i - len(current) for i in members if i >= len(current)]
         identifiers = {}
         for i in members:
@@ -193,10 +178,10 @@ def _merge_publications(current, incoming, prefer, *, issues=None, scope='entity
                 or any(details_conflict(i, j) for i, j in combinations(added, 2))):
             conflicted.update(added)
     incoming_counts = Counter()
-    result_components = [root(index) for index in range(len(current))]
+    result_components = [component_ids[index] for index in range(len(current))]
     for index, value in enumerate(incoming):
         identity = identities[index]
-        component = root(len(current) + index)
+        component = component_ids[len(current) + index]
         incoming_counts[component] += 1
         matches = [(i, old, publication_identity(old)) for i, old in enumerate(result)
                    if identity and result_components[i] == component]
