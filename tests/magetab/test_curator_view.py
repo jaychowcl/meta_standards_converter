@@ -62,8 +62,11 @@ def test_curator_file_columns_are_compacted_by_run_and_occurrence(tmp_path):
     for row in different[:2]:
         row[-4:] = ['index.fq', 's3://extra/index', 'fastq', 'I1']
     header, *reads = export(parse(fields + inventory * 2, different), tmp_path, 'curator')
-    assert any('ftp://reads/only.bam' in r for r in reads)
-    assert any('s3://extra/index' in r for r in reads)
+    assert not set(inventory[:3]).intersection(header)
+    assert any('I1' in r for r in reads)
+    detail = export(parse(fields + inventory * 2, different), tmp_path, 'detailed')
+    assert any('ftp://reads/only.bam' in r for r in detail)
+    assert any('s3://extra/index' in r for r in detail)
     assert all('s3://original/1' not in r for r in reads)
 
 
@@ -81,32 +84,35 @@ def test_curator_retains_an_inventory_with_conflicting_format_or_unique_annotati
     rows = [['source', 'SRR1', 'ftp://reads/sample.fq', 'ftp://reads/sample.fq', 'bam', ''],
             ['source', 'SRR2', 'ftp://reads/other.fq', 'ftp://reads/other.fq', 'fastq', 'original barcode file']]
     header, *observed = export(parse(fields, rows), tmp_path, 'curator')
-    assert [r[header.index('Comment[ARCHIVE_FILE_FORMAT]')] for r in observed] == ['bam', 'fastq']
+    assert 'Comment[ARCHIVE_FILE_FORMAT]' not in header
     assert observed[1][header.index('Comment[ARCHIVE_FILE_DESCRIPTION]')] == 'original barcode file'
 
 
-def test_unlinked_fastq_detail_cannot_be_hidden_by_a_sibling_row(tmp_path):
+def test_unlinked_fastq_digest_is_available_in_detailed_export(tmp_path):
     fields = ['Source Name', 'Scan Name', 'Comment[FASTQ_URI]', 'Comment[FASTQ_MD5]']
     rows = [['source', 'SRR1', 'ftp://reads/file.fq', 'a' * 32],
             ['source', 'SRR1', '', 'b' * 32]]
     header, *observed = export(parse(fields, rows), tmp_path, 'curator')
-    assert [r[header.index('Comment[FASTQ_MD5]')] for r in observed] == ['', 'b' * 32]
+    assert 'Comment[FASTQ_MD5]' not in header
+    assert any('b' * 32 in r for r in export(parse(fields, rows), tmp_path, 'detailed'))
 
 
-def test_primary_role_is_kept_when_it_identifies_the_only_index_read(tmp_path):
+def test_primary_index_read_uri_survives_role_exclusion(tmp_path):
     fields = ['Source Name', 'Scan Name', 'Comment[FASTQ_URI]', 'Comment[FASTQ_ROLE]']
     rows = [['source', 'SRR1', 'ftp://reads/one.fq', 'GENERATED_FILE'],
             ['source', 'SRR1', 'ftp://reads/two.fq', 'index read']]
     header, *observed = export(parse(fields, rows), tmp_path, 'curator')
-    assert [r[header.index('Comment[FASTQ_ROLE]')] for r in observed] == ['', 'index read']
+    assert 'Comment[FASTQ_ROLE]' not in header
+    assert [r[header.index('Comment[FASTQ_URI]')] for r in observed] == [r[2] for r in rows]
 
 
-def test_filename_only_primary_retains_only_usable_download(tmp_path):
+def test_sole_submitted_uri_is_available_in_detailed_export(tmp_path):
     fields = ['Source Name', 'Scan Name', 'Comment[FASTQ_URI]', 'Comment[FASTQ_READ_INDEX]',
               'Comment[SUBMITTED_FILE_URI]', 'Comment[SUBMITTED_FILE_FORMAT]', 'Comment[SUBMITTED_FILE_READ_INDEX]']
     rows = [['source', 'SRR1', 'reads_R1.fq', '1', 'ftp://archive/original.fq', 'fastq', '1']]
     header, row = export(parse(fields, rows), tmp_path, 'curator')
-    assert row[header.index('Comment[SUBMITTED_FILE_URI]')] == 'ftp://archive/original.fq'
+    assert 'Comment[SUBMITTED_FILE_URI]' not in header
+    assert 'ftp://archive/original.fq' in export(parse(fields, rows), tmp_path, 'detailed')[1]
 
 
 def test_sequencing_handler_uses_the_same_curator_file_policy(tmp_path):
@@ -125,3 +131,16 @@ def test_sequencing_handler_uses_the_same_curator_file_policy(tmp_path):
         assert ('Comment[FASTQ_BYTES]' in header) == (view == 'detailed')
         assert [v for k, v in zip(header, row) if k == 'Comment[FASTQ_URI]'] == [f['uri'] for f in files]
         assert [v for k, v in zip(header, row) if k == 'Comment[READ_INDEX]'] == ['1', '2']
+
+
+def test_every_populated_occurrence_of_the_16_listed_headers_is_hidden(tmp_path):
+    excluded = ['Comment[FASTQ_' + s + ']' for s in ('FORMAT', 'ROLE', 'BYTES', 'MD5')]
+    excluded += [f'Comment[{prefix}_FILE_{s}]' for prefix in ('SUBMITTED', 'ARCHIVE')
+                 for s in ('NAME', 'URI', 'FORMAT', 'ROLE', 'BYTES', 'MD5')]
+    fields = ['Source Name', 'Scan Name', 'Comment[FASTQ_URI]', *(excluded * 2)]
+    data = parse(fields, [['s', 'SRR1', 'ftp://reads/file.fq', *[str(i) for i in range(32)]]])
+    header, row = export(data, tmp_path, 'curator')
+    assert not set(excluded).intersection(header)
+    assert row[header.index('Comment[FASTQ_URI]')] == 'ftp://reads/file.fq'
+    header, row = export(data, tmp_path, 'detailed')
+    assert all(header.count(label) == 2 for label in excluded)

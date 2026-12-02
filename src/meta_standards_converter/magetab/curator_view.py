@@ -17,6 +17,8 @@ from .sdrf.handlers.base import REQUIRED_CHARACTERISTICS
 
 _DETAIL = {'FORMAT', 'ROLE', 'BYTES', 'MD5'}
 _INVENTORY = ('ARCHIVE_FILE_', 'SUBMITTED_FILE_')
+_EXCLUDED_HEADERS = {f'comment[fastq_{field}]'.casefold() for field in _DETAIL} | {
+    f'comment[{prefix}{field}]'.casefold() for prefix in _INVENTORY for field in _DETAIL | {'NAME', 'URI'}}
 _INVENTORY_ROLES = {'', 'ORIGINAL', 'GENERATED_FILE', 'SUBMISSION_FILE', 'ARCHIVAL_FILE', 'PRIMARY ETL'}
 _FILE_FIELDS = _DETAIL | {'NAME', 'URI', 'CHECKSUM', 'CHECKSUM_METHOD', 'LANE', 'READ_INDEX', 'READ_ROLE',
                          'READ_TYPE', '_repository', '_source'}
@@ -171,4 +173,6 @@ def curate_document(table, projected):
         if not any(j in populated for j in companions):
             optional.update([i, *companions])
             populated.discard(i)
-    return optional - populated
+    excluded = {i for i, (_, label) in enumerate(projected)
+                if label.casefold().replace('comment [', 'comment[') in _EXCLUDED_HEADERS}
+    return (optional - populated) | excluded
