@@ -38,7 +38,7 @@ For warnings, missing information, archive-specific examples and platform select
   title: Unified conversion command
   anchor: unified-cli
   purpose: Terminal entrypoint, complete flag reference, summaries, reports, exit codes and publication safeguards.
-  keywords: msc-convert, CLI, out-type, enrichment, expand-studies, report-json, reserved_paths, current directory
+  keywords: msc-convert, CLI, out-type, enrichment, expand-studies, report-json, reserved_paths, current directory, relative SDRF path, ambiguous_companion
   link: [Open section](codebase.md#unified-cli)
 
 - id: unified-cli-guide
@@ -228,7 +228,7 @@ For warnings, missing information, archive-specific examples and platform select
   title: ae2json: MAGE-TAB to parsed JSON
   anchor: workflow-ae2json
   purpose: Traces bounded local, HTTPS and BioStudies loading, classified source errors, verified ENA fallback and valid partial output.
-  keywords: ae2json, BioStudies, E-MTAB-16245, E-MTAB-13162, ERP185477, ERP149729, source_inaccessible, source_not_found, missing_idf, ambiguous_idf, provider_response_invalid, verified ENA fallback, source_fallback, partial output, pagination, IDF, SDRF, AEParser
+  keywords: ae2json, BioStudies, E-MTAB-16245, E-MTAB-13162, ERP185477, ERP149729, source_inaccessible, source_not_found, missing_idf, ambiguous_idf, provider_response_invalid, verified ENA fallback, source_fallback, archive_verification, original_http_status, alias search, partial output, pagination, IDF, SDRF, AEParser, Submitted Name
   link: [Open section](codebase.md#workflow-ae2json)
 
 - id: workflow-json2h5ad
@@ -480,7 +480,7 @@ For warnings, missing information, archive-specific examples and platform select
   title: Final metadata curation assessment
   anchor: curation-assessment
   purpose: Network-free final-package checklist, additive advisory diagnostics and lookup evidence without changing scientific output or conversion status.
-  keywords: curator warnings, missing metadata, reported_unknown, publication, PubMed, contacts, characteristics, factors, protocols, assays, run identifiers, scan alias, assay path index, lookup_no_match, CurationContext, report-json, verbose, study literature link, select_citations, publication_conflict, publication_unrepresented, probable_duplicate, msc_identity.same_as
+  keywords: curator warnings, missing metadata, reported_unknown, publication, PubMed, contacts, characteristics, factors, protocols, assays, run identifiers, scan alias, assay path index, lookup_no_match, CurationContext, report-json, verbose, study literature link, select_citations, publication_conflict, publication_unrepresented, invalid_doi, msc_doi_review, probable_duplicate, msc_identity.same_as
   link: [Implementation](codebase.md#curation-assessment); [Curator review steps](curators-reference.md#curation-warnings)
 
 - id: operational-events-v1
@@ -670,7 +670,7 @@ canonical guide together when an interface, workflow, or contract changes.
   title: Publication authors and complete curated metadata audit
   anchor: authorship-curated-audit
   purpose: Frozen source/reference audit and repaired author, characteristic, relationship and contact preservation with sealed candidate replay and independent full IDF/SDRF checks.
-  keywords: audit_authorship, 942ef67, authors, initials, suffix, consortium, Unicode, RelatedExperiment, untagged characteristics, source preservation, curator-only, reference-assisted, 18 studies, E-MTAB-6486, GSE328265, DRP000001, runxfail, candidate-revision, candidate-review, sealed bundle, contact consolidation, structured address, persistent identifiers, 19 studies, DOI derivative, curator review, audit_additional_conversions, GSE13398, GSE31356, GSE52778, SRP033351, ERP148790, ERP185509, five-study follow-up, MSC-EXTRA-001, blank characteristic comments, audit_additional_review, FASTQ run ownership, opaque response hashes, reference-only factors, acquisition ceilings
+  keywords: audit_authorship, 942ef67, authors, initials, suffix, consortium, Unicode, RelatedExperiment, untagged characteristics, source preservation, curator-only, reference-assisted, 18 studies, E-MTAB-6486, GSE328265, DRP000001, runxfail, candidate-revision, candidate-review, sealed bundle, contact consolidation, BioSample owner organization, ambiguous contact, structured address, persistent identifiers, 19 studies, DOI derivative, curator review, audit_additional_conversions, GSE13398, GSE31356, GSE52778, SRP033351, ERP148790, ERP185509, five-study follow-up, MSC-EXTRA-001, blank characteristic comments, audit_additional_review, FASTQ run ownership, opaque response hashes, reference-only factors, acquisition ceilings
   link: [Open section](codebase.md#authorship-curated-audit)
 
 - [Depth-aware harmonization and review transport](codebase.md#harmonization-depth-contract): MINiML 3.1, patch 3.2, Atlas 1.1 review policy, verified source-pointer maps, MINiMLPatchApplication, legacy fingerprints, ancestor names, collision groups, exact compatibility fixtures.

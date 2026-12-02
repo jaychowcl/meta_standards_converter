@@ -881,7 +881,7 @@ directory; input-manifest paths retain the existing manifest-relative semantics.
 | `--remove-empty` | Remove empty parsed GEO fields. |
 | `--no-remove-empty` | Disable remove empty. |
 | `--evidence-dir` | Set evidence dir. |
-| `--sdrf-source` | Set sdrf sources. |
+| `--sdrf-source` | Supply a companion SDRF. Repeat for multiple files. A local relative path can identify a file from the current folder or the IDF's folder. |
 | `--orientation` | Orientation of an input matrix. Choices: `auto`, `genes-by-observations`, `observations-by-genes`. |
 | `--aggregate` | Aggregate datasets within one logical metadata input. |
 | `--no-aggregate` | Disable aggregate. |
@@ -1562,6 +1562,10 @@ resemblance never establish a relationship. Public record identifiers deduplicat
 project/read-study aliases, and an exact ArrayExpress URL or cross-reference must
 verify one unique study. A failed or budget-limited candidate inspection cannot
 establish uniqueness. No public converter is called recursively.
+
+An empty successful ENA alias search is tried once more through the same budgeted requester. A populated result goes directly to XML verification. The operational `archive_verification` diagnostic records row counts for each search, distinct exact candidates, verified studies and reasons for rejection. Each archive's own response supplies its diagnostic HTTP status. Source fallback provenance marks `original_http_status` as BioStudies evidence, including when interpreting a legacy package's `http_status`.
+
+For local MAGE-TAB, an explicit relative SDRF path can resolve from the working directory or the IDF's directory. Distinct existing matches require an absolute path. References in the IDF resolve beside the IDF, and manifest overrides resolve beside the manifest. Batch publication and CLI report/log checks protect those input paths. The parser tracks which generic IDF comment rows supplied study comments, preserving their values and reserving unmapped-row warnings for unrepresented rows.
 
 The requested accession remains the input identity; the actual provider is ENA.
 The normal output naming rules apply. `extensions.insdc.records` records the
@@ -5078,6 +5082,7 @@ missing fields to be completed and preserve one IDF column per paper. Conflictin
 identifiers produce `curation_publication_conflict`. A PMCID alone produces
 `curation_publication_unrepresented` when no bibliographic field is available for
 the IDF. The original assertions and their source locations stay in the package.
+The `curation_invalid_doi` advisory preserves a malformed deposited DOI. A PubMed summary uniquely identifying the requested PMID can supply a proposed DOI. The citation's `msc_doi_review` stores the literal, PMID, proposed DOI and provider. Offline assessment checks the current literal and PMID before presenting that suggestion.
 The assessment also reports compatible richer/sparser display contacts with
 package-local contributor IDs in `curation_probable_duplicate`. The
 [curator checklist](curators-reference.md#curation-warnings) describes how to
@@ -7257,6 +7262,7 @@ Execution and evidence flow:
    from raw XML/JSON: publication names/identifiers, GEO study/sample/channel/contact
    fields and protocols, scoped BioSample contacts and study-listed sample/run
    coverage. Additional linked runs do not expand the study-list denominator.
+   The contact comparison binds each person to the BioSample and its owner organization. Archival records with the same identity evidence can support the same checked fields. Conflicting personal identifiers yield an unresolved finding, and a missing or wrongly attributed contact remains a loss.
    No production parser supplies the expected values.
 5. `tests/support/authorship_fidelity.py` checks full IDF groups and conservative
    paired-source joins. The deposited oracle checks all eligible SDRF cells,

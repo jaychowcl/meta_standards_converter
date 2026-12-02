@@ -50,6 +50,8 @@ msc-convert reviewed.json --in-type json --out-type magetab --magetab-view curat
 
 ### What else gets checked?
 
+**Invalid publication DOI.** MSC keeps the deposited text in the IDF. When PubMed supplies a valid DOI for that paper's PMID, the review message gives the original text, the PMID and the suggested correction. Check the paper before editing the saved study. Re-exporting that package offline keeps the suggestion. A package saved before this evidence was collected can still flag the original value for review.
+
 | Area | What to look for |
 | --- | --- |
 | Study | Title, description, design, experimental type and identifiable contacts. |
@@ -67,15 +69,23 @@ An ArrayExpress accession normally uses the study's deposited IDF and SDRF. If B
 
 In the recorded conversions, BioStudies returned HTTP 403 for `E-MTAB-16245` and `E-MTAB-13162`. MSC used ENA studies `ERP185477` and `ERP149729`, respectively. Starting directly from `ERP185477` also looked for the linked ArrayExpress files. Its warning named `E-MTAB-16245` and reported the access denial. When a linked deposit is accessible, MSC identifies the deposited IDF and SDRF used for the matched study. An explicit 403 requires checking access or obtaining the deposited files. The warning for a temporary provider problem gives its own retry guidance.
 
+On 2 December 2026 the public file service also returned HTTP 403 for both original files from each study. The study-info response said `Study not accessible` with both Requests and Chrome user-agent headers. The same check retrieved both deposited files for the public control study `E-MTAB-6486`. The administrative reason and release dates for the two inaccessible studies remain unknown.
+
 If you have the original files, run this command in their folder. Replace `study.idf.txt` and `study.sdrf.txt` with their actual names.
 
 ```sh
 msc-convert study.idf.txt --in-type magetab --sdrf-source study.sdrf.txt --out-type magetab --out recovered
 ```
 
+A relative `--sdrf-source` can identify a file from your current folder or from the IDF's folder. If those paths identify two different files, MSC shows both paths. Give the absolute path of the intended SDRF. The `SDRF File` row inside an IDF always uses that IDF's folder.
+
+When ENA initially returns zero search results, MSC checks the alias once more within the request budget. The summary shows how many results ENA returned and how many public records linked back to the requested study. An HTTP status belongs to the archive that returned it. Re-exporting saved fallback data identifies the earlier BioStudies response as recorded history.
+
 Loading a verified ENA substitute can also happen with enrichment off. Re-exporting such a JSON package preserves its partial status and fallback history. [ArrayExpress loading and recovery](codebase.md#workflow-ae2json)
 
 ## IDF and SDRF questions
+
+**Where is the submitted name?** A deposited `Comment[Submitted Name]` stays in its own IDF row, even when the investigation title differs. Other named study comments retain their supplied values too.
 
 **Which protocols should I see?** Look in the IDF's `Protocol Type` and `Protocol Term Accession Number` rows. MSC supplies the sample collection protocol (`EFO_0005518`) and, for sequencing workflows, the nucleic acid sequencing protocol (`EFO_0004170`). The SDRF uses the corresponding protocol names in `Protocol REF`. A protocol type and accession identify the step. Its description can remain blank when the source gives no method. [Protocol handling](codebase.md#required-protocol-completion)
 
