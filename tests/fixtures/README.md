@@ -56,7 +56,7 @@ Initial candidates were produced with MSC 6.0.0 and reviewed against independent
 
 - GEO identities, titles, protocol text, organism, molecule, relations and sample references were checked against XML; DOI/authors/title and run/library identifiers against captured PubMed/SRA XML.
 - MAGE-TAB sample identity, source values, run references, protocol definitions/references and ordering were checked against source evidence and documented construction contracts. Use explicit `single_cell_sequencing` for the GEO-derived MAGE-TAB examples; see the known auto-detection defect below.
-- Public AE source rows were checked for six first-seen sample groups, twelve retained FASTQ URIs, organism and library layout. All five semantic warning messages are stored separately in `diagnostics.json` and asserted.
+- Public AE source rows were checked for six first-seen sample groups, twelve retained FASTQ URIs, organism and library layout. The four SDRF warnings are stored in `diagnostics.json` and asserted. The IDF's submitted name is retained as a study comment and exports under `Comment[Submitted Name]`.
 - PBMC matrix values were checked against the selected raw source slice and readable TSV. The four-by-six values are also explicitly asserted independently in `test_fixture_evidence.py`; expected identities follow MSC's documented sample suffix rule. MINiML retention, absence of expression integration, artifact paths and diagnostics are checked in complete snapshots and focused tests.
 - The synthetic Atlas expectation contains exactly the completed GSE100 sample; its manifest retains the GSE200 collection failure diagnostic.
 

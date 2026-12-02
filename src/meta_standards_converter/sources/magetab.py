@@ -51,6 +51,20 @@ class MAGETabInput:
     file_catalogue: tuple[dict, ...] = ()
 
 
+def _local_sdrf_candidates(idf, reference, *, explicit):
+    path = Path(reference)
+    beside_idf = (Path(idf).resolve().parent / path).resolve()
+    return tuple(dict.fromkeys((path.resolve(), beside_idf))) if explicit else (beside_idf,)
+
+
+def _sdrf_references(idf_text):
+    references = []
+    for row in csv.reader(io.StringIO(idf_text), delimiter="\t"):
+        if row and "".join(row[0].split()).casefold() == "sdrffile":
+            references.extend(value.strip() for value in row[1:] if value.strip())
+    return references
+
+
 class AEWebFetcher:
     """Load an IDF and its SDRFs without persisting remote metadata files."""
 
@@ -101,27 +115,32 @@ class AEWebFetcher:
         return self._resolve_accession(source)
 
     def _resolve_local(self, source: str, sdrf_sources: list[str] | None) -> MAGETabInput:
+        from ..converters.unified.contracts import InputError
         idf_path = Path(source).resolve()
         idf = TextResource(idf_path.name, self._read_local(idf_path), str(idf_path))
-        references = sdrf_sources or self._sdrf_references(idf.text)
+        references = sdrf_sources or _sdrf_references(idf.text)
         if not references:
-            from ..converters.unified.contracts import InputError
             raise InputError("missing_companion", "The IDF does not name an SDRF. Supply the matching file with --sdrf-source.", location=str(source))
         resources = []
         for reference in references:
             if self._is_http(reference):
                 resources.append(self._fetch_http(reference))
                 continue
-            path = Path(reference)
-            if not path.is_absolute():
-                path = idf_path.parent / path
-            path = path.resolve()
+            candidates = _local_sdrf_candidates(idf_path, reference, explicit=bool(sdrf_sources))
+            matches = [p for p in candidates if p.is_file()]
+            if len(matches) == 2 and not matches[0].samefile(matches[1]):
+                raise InputError('ambiguous_companion',
+                    f'Two files match --sdrf-source: {matches[0]} and {matches[1]}. Supply the absolute path to the intended SDRF.')
+            if not matches and sdrf_sources:
+                raise InputError('missing_file', 'Could not find the supplied SDRF. Checked ' + ', '.join(map(str, candidates)),
+                                 location=str(reference))
+            path = (matches or candidates)[0]
             resources.append(TextResource(path.name, self._read_local(path), str(path)))
         return MAGETabInput(idf, tuple(resources), str(idf_path), "path")
 
     def _resolve_http(self, source: str, sdrf_sources: list[str] | None) -> MAGETabInput:
         idf = self._fetch_http(source)
-        references = sdrf_sources or self._sdrf_references(idf.text)
+        references = sdrf_sources or _sdrf_references(idf.text)
         if not references:
             from ..converters.unified.contracts import InputError
             raise InputError("missing_companion", "The IDF does not name an SDRF. Supply the matching file with --sdrf-source.", location=str(source))
@@ -318,13 +337,6 @@ class AEWebFetcher:
             )
         return content.decode("utf-8-sig")
 
-    def _sdrf_references(self, idf_text: str) -> list[str]:
-        references = []
-        for row in csv.reader(io.StringIO(idf_text), delimiter="\t"):
-            if row and self._normalized_label(row[0]) == "sdrffile":
-                references.extend(value.strip() for value in row[1:] if value.strip())
-        return references
-
     def _file_kind(self, row: dict) -> str | None:
         file_type = str(row.get("Type") or "").casefold()
         name = str(row.get("Name") or row.get("path") or "").casefold()
@@ -333,9 +345,6 @@ class AEWebFetcher:
         if "sdrf file" in file_type or name.endswith((".sdrf.txt", "_sdrf.txt")):
             return "sdrf"
         return None
-
-    def _normalized_label(self, value: str) -> str:
-        return "".join(str(value).split()).casefold()
 
     def _is_http(self, value: str) -> bool:
         return urlparse(str(value)).scheme.casefold() in {"http", "https"}

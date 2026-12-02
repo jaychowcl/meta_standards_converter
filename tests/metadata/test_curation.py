@@ -370,6 +370,5 @@ def test_recorded_replay_retains_curation_without_changing_frozen_scientific_gol
     for call in report['scenarios'][0]['calls']:
         diagnostics = [d for item in call['result']['items'] for d in item['diagnostics']]
         assert any(d.get('curation') for d in diagnostics)
-    assert any(d['code'] == 'import_annotation' and d.get('field')
-               for call in report['scenarios'][0]['calls'] for item in call['result']['items']
-               for d in item['diagnostics'])
+        # The captured deposit's generic IDF comments are all represented.
+        assert not any(d['code'] == 'import_annotation' and 'Unmapped IDF row' in d['message'] for d in diagnostics)

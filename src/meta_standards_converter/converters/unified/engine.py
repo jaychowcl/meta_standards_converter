@@ -29,6 +29,7 @@ from .contracts import (
     InputError,
 )
 from .discovery import (
+    _local_magetab_inputs,
     detect,
     expand,
     kind_name,
@@ -72,6 +73,7 @@ class ExecutionContext:
         self.destination = self.outfile or self.outdir
         self.stack = stack
         self.reserved = {Path(p).resolve() for p in runtime["reserved_paths"]}
+        self.protected_inputs = set()
         self.input_options = {}
         self.output_options = {}
         self.profile = get_resource_profile(
@@ -485,6 +487,12 @@ class Converter:
                         error = exc
                 if kind in INPUT:
                     settings(inp, INPUT[kind], f"{kind} input options")
+                    if kind == 'magetab' and (outdir or outfile) and error is None:
+                        try:
+                            input_paths = _local_magetab_inputs(spec, inp, context.profile.max_xml_bytes, forced=True)
+                            context.protected_inputs.update(p for p in input_paths if p.is_file())
+                        except (ValueError, OSError) as exc:
+                            error = exc
                     companion_roles = {
                         "magetab": {"idf", "sdrf"},
                         "matrix": {"features", "barcodes"},

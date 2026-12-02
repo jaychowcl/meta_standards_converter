@@ -18,7 +18,7 @@ import sys
 
 from meta_standards_converter.converters import Converter, PreparationPolicy, RuntimeOptions
 from meta_standards_converter.converters.unified.discovery import (
-    ALIASES, KINDS, expand, idf_references, is_url, manifest_specs,
+    ALIASES, KINDS, _local_magetab_inputs, expand, is_url, manifest_specs,
 )
 from meta_standards_converter.converters.unified.options import TARGETS, INPUT, RUNTIME_DEFAULTS
 from meta_standards_converter.converters.unified.publication import atomic_write
@@ -73,7 +73,8 @@ def _parser(command="msc-convert", output_type=None, default_in_type=None):
     ):
         _boolean(preparation, name, help)
     preparation.add_argument('--evidence-dir', default=argparse.SUPPRESS)
-    preparation.add_argument('--sdrf-source', dest='sdrf_sources', action='append', default=argparse.SUPPRESS)
+    preparation.add_argument('--sdrf-source', dest='sdrf_sources', action='append', default=argparse.SUPPRESS,
+                             help="Supply a companion SDRF (repeatable). Local relative paths can identify a file in the current folder or beside the IDF.")
     preparation.add_argument('--orientation', choices=('auto', 'genes-by-observations', 'observations-by-genes'), default=argparse.SUPPRESS, help='Orientation of an input matrix.')
     output = parser.add_argument_group('output construction')
     if output_type in (None, 'magetab'):
@@ -177,9 +178,8 @@ def _auxiliary_paths(args, options, parser):
         specs += manifest_specs(options['input_manifest'], profile.max_xml_bytes)
     for spec in specs:
         protected.update(_paths(vars(spec)))
-        for path in _paths(spec.sources):
-            if path.is_file() and path.name.lower().endswith('.idf.txt'):
-                protected.update((path.parent / ref).resolve() for ref in idf_references(path, profile.max_xml_bytes))
+        protected.update(_local_magetab_inputs(spec, options | dict(spec.input_options), profile.max_xml_bytes,
+                         forced=(spec.in_type or getattr(args, 'in_type', None)) == 'magetab'))
     if options.get('asset_specs') or options.get('asset_manifest'):
         from meta_standards_converter.expression.assets import AssetManifest
         manifest = AssetManifest()
@@ -195,7 +195,7 @@ def _auxiliary_paths(args, options, parser):
         output_root = Path(args.outdir or '.').resolve() if not args.outfile else Path(args.outfile).resolve()
         if output_root.is_relative_to(path) or '.artifact-bundles' in path.parts:
             raise ReportDestinationError('Choose a report or log outside the output directory itself and its internal bundles.', path)
-        if path in protected:
+        if path in protected or (path.is_file() and any(p.is_file() and path.samefile(p) for p in protected)):
             raise ReportDestinationError('Choose a separate destination for the report or log.', path)
         if path.exists() and (not path.is_file() or not options.get('overwrite', False)):
             raise ReportDestinationError('The destination already exists. Choose another path or use --overwrite.', path)

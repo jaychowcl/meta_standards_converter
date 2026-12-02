@@ -23,6 +23,11 @@ def reserve(paths, context):
     context.stage = "publication"
     resolved = [Path(p).resolve() for p in paths]
     auxiliary = [Path(p).resolve() for p in context.runtime.get("reserved_paths", ())]
+    for path in resolved:
+        if path in context.protected_inputs or (path.is_file() and path.stat().st_nlink > 1
+                and any(p.is_file() and path.samefile(p) for p in context.protected_inputs)):
+            raise InputError("output_collision", f"The output would replace an input file at {path}. Choose a separate output path.",
+                             location=str(path))
     if len(set(resolved)) != len(resolved) or any(
         p in context.reserved for p in resolved
     ) or any(

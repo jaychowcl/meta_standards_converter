@@ -128,7 +128,7 @@ class AEParser:
         protocols = self._protocols(idf)
         series = self._series(idf, idf_rows)
         self._finding_study = series.get("iid") or source.idf.name
-        idf_comments = self._idf_comments(idf_rows)
+        idf_comments, comment_rows = self._idf_comments(idf_rows)
         if idf_comments:
             series["comments"] = idf_comments
         contributors = self._contributors(idf)
@@ -177,7 +177,7 @@ class AEParser:
         unmapped_rows = [
             {"row_index": index, "label": row[0], "values": row[1:]}
             for index, row in enumerate(idf_rows)
-            if row and normalized_label(row[0]) not in self.KNOWN_IDF_LABELS
+            if row and index not in comment_rows and normalized_label(row[0]) not in self.KNOWN_IDF_LABELS
         ]
         for row in unmapped_rows:
             self._warn(f"Unmapped IDF row {row['label']} is outside the semantic MSC MINiML model.",
@@ -469,8 +469,9 @@ class AEParser:
         return contributors
 
     @staticmethod
-    def _idf_comments(rows: list[list[str]]) -> list[dict[str, str]]:
+    def _idf_comments(rows: list[list[str]]) -> tuple[list[dict[str, str]], set[int]]:
         comments = []
+        retained_rows = set()
         reserved = {
             "secondaryaccession", "secondaryaccessiontermsourceref", "arrayexpressaccession",
             "relatedexperiment", "georeleasedate", "geolastupdatedate",
@@ -478,11 +479,15 @@ class AEParser:
         reserved.update(f"{database}{label}".casefold()
                         for database in ("ArrayExpress", "ENA", "SRA", "INSDC")
                         for label in ("ReleaseDate", "LastUpdateDate"))
-        for row in rows:
+        for index, row in enumerate(rows):
             match = re.fullmatch(r"\s*Comment\s*\[(.*)]\s*", row[0], re.I) if row else None
-            if match and normalized_label(match.group(1)) not in reserved:
-                comments.extend({"name": match.group(1), "value": value.strip()} for value in row[1:] if value.strip())
-        return comments
+            if not match or not match.group(1).strip() or normalized_label(match.group(1)) in reserved:
+                continue
+            values = [value.strip() for value in row[1:] if value.strip()]
+            if values:
+                comments.extend({"name": match.group(1), "value": value} for value in values)
+                retained_rows.add(index)
+        return comments, retained_rows
 
     def _databases(self, idf: dict) -> list[dict]:
         names = self._values(idf, "Term Source Name")

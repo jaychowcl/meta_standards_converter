@@ -137,7 +137,7 @@ def load_magetab(kind, spec, context):
     from .discovery import idf_candidates, idf_references
 
     if ".sdrf." in str(primary).lower():
-        explicit = [str(primary)]
+        explicit = [str(primary) if is_url(str(primary)) else str(Path(primary).resolve())]
         if spec.companions.get("idf"):
             primary = spec.companions["idf"]
         elif not is_url(str(primary)):

@@ -16,6 +16,108 @@ from meta_standards_converter.converters.unified.contracts import ConversionBatc
 from tests.support.conversion import package
 
 
+def test_local_sdrf_resolution(tmp_path, monkeypatch):
+    from meta_standards_converter.converters import Converter
+    from tests.support.ae import IDF, sdrf
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / 'originals'
+    folder.mkdir()
+    idf = folder / 'study.idf.txt'
+    idf.write_text(IDF)
+    companion = folder / 'study.sdrf.txt'
+    companion.write_text(sdrf())
+    options = dict(out_type='magetab', preparation=PreparationPolicy(enrichment='off', expand_studies=False))
+    converter = Converter()
+    item = converter.convert(idf, input_options={'sdrf_sources': ['originals/study.sdrf.txt']}, **options).items[0]
+    assert item.execution == 'succeeded', item.error
+    other = tmp_path / companion.name
+    other.symlink_to(companion)
+    assert converter.convert(idf, input_options={'sdrf_sources': [other.name]}, **options).items[0].execution == 'succeeded'
+    other.unlink()
+    other.write_text(sdrf())
+    ambiguous = converter.convert(idf, input_options={'sdrf_sources': [other.name]}, **options).items[0]
+    issue, = [d for d in ambiguous.diagnostics if d.code == 'ambiguous_companion']
+    assert 'absolute' in issue.message and all(str(p) in issue.message for p in (other, companion))
+    assert converter.convert(idf, **options).items[0].execution == 'succeeded'
+    assert converter.convert(idf, input_options={'sdrf_sources': [str(other)]}, **options).items[0].execution == 'succeeded'
+
+
+def test_retained_idf_comments_do_not_generate_unmapped_warnings(tmp_path):
+    from meta_standards_converter.converters import Converter
+    from tests.support.ae import IDF, sdrf
+    idf = tmp_path / 'study.idf.txt'
+    idf.write_text(IDF + 'Comment[Submitted Name]\tOriginal title\nComment [Instrument note]\tOne\tTwo\n'
+                         'Comment[Instrument note]\tOne\nUnrecognised row\tX\n')
+    (tmp_path / 'study.sdrf.txt').write_text(sdrf())
+    item = Converter().convert(idf, out_type='magetab', preparation=PreparationPolicy(enrichment='off')).items[0]
+    comments = {r[0]: r[1:] for r in item.payload[0]}
+    assert comments['Comment[Submitted Name]'] == ['Original title']
+    assert comments['Comment[Instrument note]'] == ['One', 'Two', 'One']
+    warnings = [d.message for d in item.diagnostics if 'Unmapped IDF row' in d.message]
+    assert warnings == [f'Unmapped IDF row {name} is outside the semantic MSC MINiML model.'
+                        for name in ('Mystery Row', 'Unrecognised row')]
+
+
+@pytest.mark.parametrize('destination', ['--report-json', '--log-file', '--outfile'])
+def test_input_relative_sdrf_override_is_protected_from_output(tmp_path, monkeypatch, destination):
+    from tests.support.ae import IDF, sdrf
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / 'originals'
+    folder.mkdir()
+    idf = folder / 'study.idf.txt'
+    idf.write_text(IDF)
+    companion = folder / 'override.sdrf.txt'
+    companion.write_text(sdrf())
+    args = [str(idf), '--sdrf-source', companion.name, '--out-type', 'json', '--overwrite',
+            '--enrichment', 'off', destination, str(companion)]
+    if destination == '--outfile':
+        assert convert.main(args) != 0
+    else:
+        with pytest.raises(SystemExit):
+            convert.main(args)
+    assert companion.read_text() == sdrf()
+
+
+@pytest.mark.parametrize('explicit', [False, True])
+def test_nonstandard_idf_name_protects_its_sdrf_before_opening_log(tmp_path, monkeypatch, explicit):
+    from tests.support.ae import IDF, sdrf
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / 'originals'
+    folder.mkdir()
+    idf = folder / 'study.txt'
+    idf.write_text(IDF)
+    companion = folder / ('override.sdrf.txt' if explicit else 'study.sdrf.txt')
+    companion.write_text(sdrf())
+    with pytest.raises(SystemExit):
+        convert.main([str(idf), '--out-type', 'json', '--enrichment', 'off', '--overwrite', '--log-file', str(companion),
+                      *(['--sdrf-source', companion.name] if explicit else [])])
+    assert companion.read_text() == sdrf()
+
+
+def test_deposited_sdrf_reference_uses_loader_spelling_and_whitespace_for_protection(tmp_path):
+    from tests.support.ae import IDF, sdrf
+    idf = tmp_path / 'study.idf.txt'
+    idf.write_text(IDF.replace('SDRF File\tstudy.sdrf.txt', 'SDRF  File\t study.sdrf.txt '))
+    companion = tmp_path / 'study.sdrf.txt'
+    companion.write_text(sdrf())
+    with pytest.raises(SystemExit):
+        convert.main([str(idf), '--out-type', 'json', '--enrichment', 'off', '--overwrite', '--log-file', str(companion)])
+    assert companion.read_text() == sdrf()
+
+
+def test_output_in_working_directory_can_share_the_input_basename(tmp_path, monkeypatch):
+    from tests.support.ae import IDF, sdrf
+    monkeypatch.chdir(tmp_path)
+    originals = tmp_path / 'originals'
+    originals.mkdir()
+    idf = originals / 'E-MTAB-1.idf.txt'
+    name = 'E-GEOD-123.sdrf.txt'
+    idf.write_text(IDF.replace('study.sdrf.txt', name))
+    (originals / name).write_text(sdrf())
+    assert convert.main([str(idf), '--sdrf-source', name, '--out-type', 'magetab', '--enrichment', 'off']) == 0
+    assert (tmp_path / name).is_file() and (originals / name).read_text() == sdrf()
+
+
 @pytest.fixture
 def source(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)

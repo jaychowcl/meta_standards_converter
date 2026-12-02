@@ -248,7 +248,7 @@ def detect(value, runtime, limit):
             return metadata_kind(obj) or "json"
         if stripped.startswith(b"<"):
             return xml_kind(read_text(path, limit))
-        if ".idf." in name or ".sdrf." in name or b"SDRF File\t" in head:
+        if ".sdrf." in name or _idf_input(name, head):
             return "magetab"
         return file_kind(name)
     if isinstance(value, os.PathLike):
@@ -297,17 +297,13 @@ def file_kind(name):
     )
 
 
-def idf_references(path, limit):
-    import csv
+def _idf_input(name, head=b''):
+    return '.idf.' in name or b'SDRF File\t' in head
 
-    rows = csv.reader(read_text(path, limit).splitlines(), delimiter="\t")
-    return [
-        value
-        for row in rows
-        if row and row[0].strip().casefold() == "sdrf file"
-        for value in row[1:]
-        if value
-    ]
+
+def idf_references(path, limit):
+    from ...sources.magetab import _sdrf_references
+    return _sdrf_references(read_text(path, limit))
 
 
 def idf_candidates(sdrf, limit):
@@ -322,6 +318,43 @@ def idf_candidates(sdrf, limit):
             if not is_url(ref)
         }
     ]
+
+
+def _local_magetab_inputs(spec, options, limit, *, forced=False):
+    """Local files a MAGE-TAB item can consume, before any batch output is opened."""
+    from ...sources.magetab import _local_sdrf_candidates
+    sources = spec.sources if isinstance(spec.sources, (list, tuple)) else [spec.sources]
+    paths = [Path(s).resolve() for s in sources if isinstance(s, (str, Path)) and not is_url(str(s))
+             and not str(s).lstrip().startswith(('{', '[', '<'))]
+    idfs = [p for p in paths if _idf_input(p.name.lower()) or p.name.lower().endswith('_idf.txt')]
+    explicit = spec.companions.get('sdrf', options.get('sdrf_sources')) or []
+    if companion := spec.companions.get('idf'):
+        idfs.extend(Path(p).resolve() for p in (companion if isinstance(companion, (tuple, list)) else [companion])
+                    if not is_url(str(p)))
+    elif len(paths) == 1 and paths[0].is_file() and '.sdrf.' in paths[0].name.lower():
+        idfs = idf_candidates(paths[0], limit)
+    elif len(paths) == 1 and not idfs and paths[0].is_file():
+        if forced or explicit:
+            idfs = paths
+        else:
+            with paths[0].open('rb') as stream:
+                if _idf_input(paths[0].name.lower(), stream.read(min(4096, limit))):
+                    idfs = paths
+    if isinstance(explicit, (str, Path)):
+        explicit = [explicit]
+    if len(sources) > 1 and len(idfs) == 1:
+        explicit = [s for s in sources if isinstance(s, (str, Path)) and not is_url(str(s)) and Path(s).resolve() != idfs[0]]
+    for idf in idfs:
+        if not idf.is_file():
+            continue
+        yield from paths
+        yield idf
+        for ref in idf_references(idf, limit):
+            if not is_url(ref):
+                yield from _local_sdrf_candidates(idf, ref, explicit=False)
+        for ref in explicit:
+            if not is_url(str(ref)):
+                yield from _local_sdrf_candidates(idf, ref, explicit=True)
 
 
 def manifest_specs(value, limit):
