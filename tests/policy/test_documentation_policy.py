@@ -13,6 +13,9 @@ import shlex
 import subprocess
 import unittest
 from pathlib import Path
+from urllib.parse import urljoin
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 import pytest
 
@@ -26,6 +29,7 @@ INDEX = ROOT / "docs" / "index.md"
 CODEBASE = ROOT / "docs" / "codebase.md"
 README = ROOT / "README.md"
 CURATORS = ROOT / "docs" / "curators-guide.md"
+CURATOR_REFERENCE = ROOT / "docs" / "curators-reference.md"
 PYPROJECT = ROOT / "pyproject.toml"
 
 AUTHOR_TEXT = (
@@ -359,7 +363,7 @@ class DocsIndexTests(unittest.TestCase):
                 anchors.add(slug + (f"-{ordinal}" if ordinal else ""))
             return anchors
 
-        for document in (README, INDEX, CODEBASE, CURATORS):
+        for document in (README, INDEX, CODEBASE, CURATORS, CURATOR_REFERENCE):
             text = document.read_text(encoding="utf-8")
             document_anchors(text)
             prose = re.sub(r"```.*?```", "", text, flags=re.S)
@@ -450,62 +454,104 @@ class DocsIndexTests(unittest.TestCase):
 
     def test_curator_guide_routes_and_implemented_commands(self):
         from meta_standards_converter.cli.convert import _parser
-        from meta_standards_converter.converters.unified.discovery import ALIASES, KINDS
+        from meta_standards_converter.converters.unified.discovery import detect
+        from meta_standards_converter.converters.unified.options import RUNTIME_DEFAULTS
 
         guide = CURATORS.read_text(encoding="utf-8")
         self.assertTrue(guide.startswith(HTML_AUTHOR_HEADER))
         for document in (README, INDEX, CODEBASE):
-            self.assertIn("curators-guide.md", document.read_text())
-        for stale in ("```", "“", "”", "upcoming unified CLI", "separate development checkout"):
-            self.assertNotIn(stale, guide)
-        self.assertIn("codebase.md#unified-cli", guide)
-        commands = re.findall(r"`(msc-convert [^`]+)`", guide)
-        self.assertEqual(len(commands), 10)
-        parsed = [_parser().parse_args(shlex.split(command)[1:]) for command in commands]
-        provider_inputs = {}
-        forced = []
-        for args in parsed:
-            if args.log_file:
-                self.assertTrue(args.quiet)
-                self.assertEqual(args.log_format, "jsonl")
-                self.assertEqual(args.log_file_level, "DEBUG")
-                self.assertEqual(args.out_type, "json")
-                continue
-            if args.list_platform_handlers:
-                continue
-            self.assertEqual(args.out_type, "magetab")
-            if args.inputs == ["study.idf.txt"]:
-                self.assertEqual(args.in_type, "magetab")
-                self.assertEqual(args.sdrf_sources, ["study.sdrf.txt"])
-                self.assertEqual(args.outdir, "recovered")
-                continue
-            self.assertEqual(args.outdir, "magetabs")
-            if args.inputs == ["SRP224376"]:
-                self.assertEqual(args.magetab_view, "curator")
-                self.assertEqual(args.in_type, "sra_accession")
-                continue
-            if getattr(args, "platform_handler", None):
-                forced.append(args)
-                self.assertFalse(hasattr(args, "in_type"))
-                self.assertIn(args.platform_handler, PLATFORM_HANDLER_KEYS)
-            else:
-                provider_inputs[args.inputs[0]] = ALIASES.get(args.in_type, args.in_type)
-                self.assertIn(provider_inputs[args.inputs[0]], KINDS)
-        self.assertEqual(provider_inputs, {
-            "GSE12345": "geo_accession", "E-MTAB-12345": "ae_accession",
-            "SRP123456": "sra_accession", "ERP123456": "ena_accession",
-            "DRP123456": "ena_accession",
-        })
-        self.assertEqual(len(forced), 1)
-        listed_handlers = re.findall(r"^- `([^`]+)`$", guide, re.M)
-        self.assertEqual(set(listed_handlers), set(PLATFORM_HANDLER_KEYS))
-        for argument in ("input", "in_type", "out_type", "outdir", "enrichment"):
-            self.assertIn(f"| `{argument}` |", guide)
-        self.assertIn('pip install "git+https://github.com/jaychowcl/meta_standards_converter.git"', guide)
-        codebase = CODEBASE.read_text()
-        pointer = codebase.split('<a id="unified-cli-guide"></a>', 1)[1].split('<a id=', 1)[0]
+            routes = document.read_text(encoding="utf-8")
+            for target in ("curators-guide.md", "curators-guide.docx", "curators-reference.md"):
+                self.assertIn(target, routes)
+        pointer = CODEBASE.read_text().split('<a id="unified-cli-guide"></a>', 1)[1].split('<a id=', 1)[0]
         self.assertIn("curators-guide.md", pointer)
         self.assertNotIn("msc-convert GSE", pointer)
+        for bookmark in (
+            "guide-to-meta_standards_converter", "installation", "converting-to-mage-tab",
+            "main-options", "enrichment-presets", "magetab-curator-view", "choosing-the-sdrf-view",
+            "curation-warnings", "finding-metadata-that-needs-curation", "forcing-a-platform",
+            "additional-options", "reading-conversion-results",
+        ):
+            self.assertIn(f'<a id="{bookmark}"></a>', guide)
+        self.assertIn('pip install "git+https://github.com/jaychowcl/meta_standards_converter.git"', guide)
+        self.assertIn("curators-reference.md", guide)
+        commands = re.findall(r"^msc-convert .+$", guide, re.M)
+        self.assertEqual(len(commands), 1)
+        args = _parser().parse_args(shlex.split(commands[0])[1:])
+        self.assertEqual(args.inputs, ["SRP224376"])
+        self.assertFalse(hasattr(args, "in_type"))
+        self.assertEqual((args.out_type, args.magetab_view, args.outdir, args.verbose),
+                         ("magetab", "curator", "magetabs", 1))
+        for accession, kind in {
+            "GSE12345": "geo_accession", "E-MTAB-16245": "ae_accession", "SRP224376": "sra_accession",
+            "ERP185477": "ena_accession", "DRP123456": "ena_accession",
+        }.items():
+            self.assertEqual(detect(accession, RUNTIME_DEFAULTS, 4096), kind)
+
+    def test_curator_reference_examples(self):
+        from meta_standards_converter.cli.convert import _parser
+        from meta_standards_converter.converters.unified.discovery import ALIASES, KINDS
+
+        text = CURATOR_REFERENCE.read_text(encoding="utf-8")
+        parser = _parser()
+        for flag in re.findall(r"`(--[a-z][a-z-]*)\b", text):
+            self.assertIn(flag, parser._option_string_actions)
+        examples = [parser.parse_args(shlex.split(cmd)[1:])
+                    for cmd in re.findall(r"^(msc-convert .+)$", text, re.M)]
+        archive_examples = {}
+        for args in examples:
+            if getattr(args, "in_type", None) in {"geo", "ae_accession", "sra", "ena"}:
+                self.assertEqual((args.out_type, args.outdir), ("magetab", "magetabs"))
+                kind = ALIASES.get(args.in_type, args.in_type)
+                self.assertIn(kind, KINDS)
+                archive_examples[args.inputs[0]] = kind
+        self.assertEqual(archive_examples, {
+            "GSE12345": "geo_accession", "E-MTAB-12345": "ae_accession", "SRP123456": "sra_accession",
+            "ERP123456": "ena_accession", "DRP123456": "ena_accession",
+        })
+        self.assertTrue(any(args.list_platform_handlers for args in examples))
+        forced, = [args for args in examples if getattr(args, "platform_handler", None)]
+        self.assertFalse(hasattr(forced, "in_type"))
+        self.assertEqual((forced.out_type, forced.outdir), ("magetab", "magetabs"))
+        self.assertIn(forced.platform_handler, PLATFORM_HANDLER_KEYS)
+        listed = re.findall(r"^- `([^`]+)`$", text, re.M)
+        self.assertEqual(set(listed), set(PLATFORM_HANDLER_KEYS))
+        local, = [args for args in examples if getattr(args, "sdrf_sources", None)]
+        self.assertEqual((local.inputs, local.in_type, local.sdrf_sources, local.out_type, local.outdir),
+                         (["study.idf.txt"], "magetab", ["study.sdrf.txt"], "magetab", "recovered"))
+        logged, = [args for args in examples if args.log_file]
+        self.assertTrue(logged.quiet)
+        self.assertEqual((logged.log_format, logged.log_file_level, logged.out_type), ("jsonl", "DEBUG", "json"))
+        self.assertIn("codebase.md#unified-cli", text)
+
+    def test_word_handout_matches_markdown_text_and_links(self):
+        guide = CURATORS.read_text(encoding="utf-8")
+        visible = re.sub(r'<!--.*?-->|<a id="[^"]+"></a>', '', guide, flags=re.S)
+        links = re.findall(r'\[([^\]]+)\]\(([^)]+)\)', visible)
+        credits = {"jaychowcl", "Saez-Rodriguez Group", "EMBL-EBI Functional Genomics Team"}
+        self.assertTrue(credits.issubset(dict(links)))
+        self.assertIn("May 2026", visible)
+        visible = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', visible)
+        visible = re.sub(r'^```.*$|^#{1,6} |^- ', '', visible, flags=re.M)
+        visible = visible.replace('**', '').replace('`', '')
+
+        ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+              "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships"}
+        with ZipFile(CURATORS.with_suffix(".docx")) as archive:
+            document = ElementTree.fromstring(archive.read("word/document.xml"))
+            relationships = ElementTree.fromstring(archive.read("word/_rels/document.xml.rels"))
+        paragraphs = [
+            "".join(t.text or "" for t in p.findall(".//w:t", ns))
+            for p in document.findall(".//w:body//w:p", ns)
+        ]
+        self.assertEqual(" ".join(paragraphs).split(), visible.split())
+        targets = {rel.get("Id"): rel.get("Target") for rel in relationships if rel.get("TargetMode") == "External"}
+        actual = []
+        for link in document.findall(".//w:hyperlink", ns):
+            label = "".join(t.text or "" for t in link.findall(".//w:t", ns))
+            actual.append((label, targets[link.get(f"{{{ns['r']}}}id")]))
+        online_docs = "https://github.com/jaychowcl/meta_standards_converter/blob/main/docs/"
+        self.assertEqual(actual, [(label, urljoin(online_docs, path)) for label, path in links])
 
     def test_codebase_cli_reference_documents_every_parser_argument(self):
         readme_text = CODEBASE.read_text(encoding="utf-8")
@@ -555,7 +601,7 @@ class DocsIndexTests(unittest.TestCase):
         self.assertTrue(PreparationPolicy().expand_studies)
         for argument in ("input", "in_type", "out_type", "outdir", "preparation", "runtime"):
             self.assertIn(argument, parameters)
-        for document in (README, CURATORS):
+        for document in (README, CURATOR_REFERENCE):
             content = document.read_text()
             self.assertIn("standard", content)
             self.assertIn("--no-expand-studies", content)
@@ -611,6 +657,7 @@ class DocsIndexTests(unittest.TestCase):
             "docker/meta-standards-converter-metadata.tar",
             "LICENSE",
             "docs/MAGE-TABv1.1_2011_07_28.pdf",
+            "docs/curators-guide.docx",
             "docs/MINiML.xsd",
             "tests/GSE328265_family.xml",
             "tests/fixtures/contracts/atlas-document-v1.json",

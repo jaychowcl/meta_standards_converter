@@ -870,7 +870,7 @@ directory; input-manifest paths retain the existing manifest-relative semantics.
 | `--list-output-types` | Set list output types. |
 | `--platform-handler` | Force IDF and SDRF generation through the selected platform handler. Choices: `plate_single_cell_sequencing`, `droplet_single_cell_sequencing`, `tenx_v2_droplet_single_cell_sequencing`, `tenx_v3_droplet_single_cell_sequencing`, `single_cell_sequencing`, `spatial_sequencing`, `bulk_sequencing`, `sequencing`, `array`, `generic`. |
 | `--list-platform-handlers` | List available platform handler keys and exit. |
-| `--magetab-view` | Choose `detailed` (default) or `curator` for MAGE-TAB export. Python accepts `output_options["magetab_view"]`. See [SDRF views](curators-guide.md#magetab-curator-view). |
+| `--magetab-view` | Choose `detailed` (default) or `curator` for MAGE-TAB export. Python accepts `output_options["magetab_view"]`. See [SDRF views](curators-reference.md#magetab-curator-view). |
 | `--enrichment` | Set enrichment. Choices: `standard`, `curators`, `off`. |
 | `--expand-studies` | Expand verified related studies (default: enabled). |
 | `--no-expand-studies` | Disable expand studies. |
@@ -945,11 +945,9 @@ directory; input-manifest paths retain the existing manifest-relative semantics.
 <a id="unified-cli-guide"></a>
 ### Curator guide
 
-The standalone [curator guide](curators-guide.md) covers Conda installation,
-GEO, ArrayExpress, SRA, ENA and DDBJ-to-MAGE-TAB examples, main CLI arguments,
-enrichment defaults and platform selection. Use the [complete CLI reference](#unified-cli)
-for additional flags, summaries and reports, and the [unified API](#unified-converter)
-for Python calls.
+The [curator guide](curators-guide.md) and [Word handout](curators-guide.docx) cover installation, one conversion command and the files it produces.
+The [curator reference](curators-reference.md) covers warnings, missing information, archive-specific examples and platform selection.
+See the [complete CLI reference](#unified-cli) for flags and the [unified API](#unified-converter) for Python calls.
 
 <a id="unified-inputs"></a>
 ### Inputs, detection and explicit binding
@@ -5048,7 +5046,7 @@ checks the IDF display contacts for compatible richer/sparser pairs and reports
 their package-local contributor IDs in `curation_probable_duplicate`. Curators
 can confirm either relationship in a saved package. The JSON report includes
 `curation.review` with publication identifiers, title and source, or with the
-two groups of contributor IDs. The [curator checklist](curators-guide.md#curation-warnings)
+two groups of contributor IDs. The [curator checklist](curators-reference.md#curation-warnings)
 describes the fields and the review procedure.
 
 `Converter._prepare` validates the prepared packages, then calls
@@ -5058,7 +5056,7 @@ it never enriches, changes source values, or creates protocol/file placeholders.
 It applies to all unified routes with canonical metadata, including local JSON
 and MAGE-TAB. No metadata means no metadata assessment.
 
-The explicit [curator checklist](curators-guide.md#curation-warnings) defines field
+The explicit [curator checklist](curators-reference.md#curation-warnings) defines field
 coverage and missing/unknown semantics. `series_identity`, `publication_identity`,
 biological aliases, bound protocol evidence, `resolve_technology`, `resolve_chemistry`
 and file classification supply existing domain rules. Explicit native assay
@@ -5874,7 +5872,7 @@ Native semantic helpers (internal implementation contracts):
 
 IDF people are selected through study/sample/protocol associations (including inline sample contacts); platform-only contacts and the explicitly identified GEO repository service contact are excluded. Legacy unscoped root people remain eligible. Export columns coalesce identical facts. A matching non-generic email or a reviewed package-local contributor reference can also join contacts when every member has compatible personal identifiers and contact details. Departments/laboratories and secondary emails remain visible; opaque facts, conflicting affiliations and source contributor occurrences are preserved. Protocol export recognizes the library-construction and treatment type aliases, but sparse definitions cannot choose between conflicting hardware, ontology or registered accessions. Definition consolidation never deletes distinct applications. In generated native material paths only, an exact compound extraction/library description reuses the single plain native library application bound to the same experiment and run. The generated Extract follows that application; authored procedure order, decorated applications, ambiguous bindings and authored material workflows are preserved. Both supplied type-specific definitions remain declared.
 
-Native read-file presentation selects one complete source set per explicitly matching acquisition: ArrayExpress, GEO, native generated, then submitted reads. Enrichment labels file records with `link.repository` and `link.source_accession`; these string fields identify the file record source, not a per-field provenance ledger. Legacy structured values remain opaque annotations and cannot participate in source ranking. Known missing locations or explicit mate/index/lane roles prevent preferred subsets from replacing complete alternatives. Saved records without origin retain a conservative unlabelled-set fallback. Different same-priority sources and genuinely different processing branches remain separate. The detailed view retains the run-wide archive inventory. The curator view checks each inventory occurrence against the selected reads of its workflow. Both operate on a detached export copy. See [SDRF views](curators-guide.md#magetab-curator-view).
+Native read-file presentation selects one complete source set per explicitly matching acquisition: ArrayExpress, GEO, native generated, then submitted reads. Enrichment labels file records with `link.repository` and `link.source_accession`; these string fields identify the file record source, not a per-field provenance ledger. Legacy structured values remain opaque annotations and cannot participate in source ranking. Known missing locations or explicit mate/index/lane roles prevent preferred subsets from replacing complete alternatives. Saved records without origin retain a conservative unlabelled-set fallback. Different same-priority sources and genuinely different processing branches remain separate. The detailed view retains the run-wide archive inventory. The curator view checks each inventory occurrence against the selected reads of its workflow. Both operate on a detached export copy. See [SDRF views](curators-reference.md#magetab-curator-view).
 
 Sample-only results export as `SAMPLE_FILE_*` source-node comments, with aligned filename/URI/format/checksum fields and explicit upstream processing/input/context metadata. They are attached only where supplied biological-source facts agree. An independently described aliquot retains its own biological annotation row; no run is invented. Study files stay in IDF study comments. Globally empty optional file-field labels are omitted; all occurrences of any populated label remain aligned.
 

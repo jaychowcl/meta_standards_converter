@@ -39,8 +39,8 @@ Defaults:
   use `--no-expand-studies` to disable it.
 - Output goes to the current directory unless `--out` or `--outfile` is supplied.
 
-For other repositories and platform selection, follow the
-[curator guide](docs/curators-guide.md). For H5AD/OBS dependencies and processing
+For a curator's walkthrough, follow the [short guide](docs/curators-guide.md).
+For H5AD/OBS dependencies and processing
 requirements, see the [runtime guide](docs/codebase.md#runtime-behavior).
 
 MSC 9 uses `Converter.convert` with immutable `PreparationPolicy` and
@@ -60,8 +60,8 @@ for all offline tests before integration. The default deselects expensive
 `RUN_LIVE_API_TESTS=1` opt-in is unchanged. See the
 [suite layout and coverage decisions](docs/codebase.md#test-plan).
 
-- [Curator guide](docs/curators-guide.md): installation, repository examples,
-  main options and platform selection.
+- Convert a study and open its IDF and SDRF with the [curator guide](docs/curators-guide.md) or [Word handout](docs/curators-guide.docx).
+- Review warnings, recover source files and find archive-specific examples in the [curator reference](docs/curators-reference.md).
 - [Full CLI options](docs/codebase.md#unified-cli): all flags, summaries,
   JSON reports and exit codes.
 - [Python API](docs/codebase.md#unified-converter): `Converter.convert()`,
