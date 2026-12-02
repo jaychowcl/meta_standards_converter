@@ -503,9 +503,14 @@ class LinkedArchiveEnricher:
         self.profile, self.geo, self.ae = resource_profile, geo_source, ae_source
 
     def enrich(self, package, *, session=None, mode=None):
-        return self.enrich_selected(package, session=session, mode=mode)
+        from ..converters.unified.contracts import Diagnostic
+        package, issues = self.enrich_selected(package, session=session, mode=mode)
+        return package, [issue.message if isinstance(issue, Diagnostic) else issue for issue in issues]
 
     def enrich_selected(self, package, *, accessions=None, session=None, mode=None):
+        from dataclasses import replace
+        from ..diagnostics import diagnose
+        from ..sources.errors import MetadataSourceError
         from .session import PreparationSession
         session = session if session is not None else PreparationSession()
         issues = []
@@ -541,6 +546,13 @@ class LinkedArchiveEnricher:
                 issues.extend(f'{accession}: {issue}' for issue in consistency_issues(candidates[0].to_mapping()))
                 package, merge_issues = merge_archive_metadata(package, candidates[0], prefer=True, linked_accession=accession, mode=mode)
                 issues.extend(merge_issues)
+            except MetadataSourceError as error:
+                cause = diagnose(error, stage='preparation', provider=error.provider,
+                                 location=accession, severity='warning')
+                action = cause.action
+                if accession.startswith('E-') and error.code in MetadataSourceError.FALLBACK_CODES:
+                    action = 'Supply the local IDF with --in-type magetab and its SDRF with --sdrf-source.'
+                issues.append(replace(cause, operation='linked_metadata', action=action, http_status=error.http_status))
             except Exception as error:
                 issues.append(f'{accession}: enrichment unavailable ({type(error).__name__})')
         return package, issues

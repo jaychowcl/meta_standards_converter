@@ -229,8 +229,14 @@ class MetadataPreparation:
         service = self.context.service("linked_enricher", lambda: LinkedArchiveEnricher(
             resource_profile=self.context.profile, geo_source=self.context.geo_source(),
             ae_source=self.context.ae_source()))
-        return service.enrich_selected(package, accessions=links, session=self.context.session,
+        package, issues = service.enrich_selected(package, accessions=links, session=self.context.session,
             mode=self.context.preparation_policy.enrichment)
+        # Record the partial disposition even for injected or cached source failures
+        # that have no separate HTTP retrieval event.
+        partial = [replace(issue, code='source_partial', message=f'Linked metadata unavailable for {issue.location}.')
+                   for issue in issues if isinstance(issue, Diagnostic) and issue.operation == 'linked_metadata'
+                   and issue.code != 'source_partial']
+        return package, [*issues, *partial]
 
     def _standard(self, package, provider, records, identity):
         from meta_standards_converter.metadata.enrichment import MINiMLEnricher

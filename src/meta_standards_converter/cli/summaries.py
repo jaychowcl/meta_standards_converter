@@ -90,13 +90,19 @@ class _Groups:
             condition = {'missing': 'missing', 'reported_unknown': 'reported as unknown',
                          'lookup_no_match': 'not resolved by lookup',
                          'lookup_incomplete': 'incomplete in the lookup response'}.get(reason, reason.replace('_', ' '))
-            yield f"  WARNING [{first['code']}] {dataset}: {label} {condition} in {count} {noun}."
+            if reason == 'publication_candidate':
+                description = f"{len(values)} candidate publication{'s' if len(values) != 1 else ''} for study attribution"
+            elif reason == 'probable_duplicate':
+                description = f"{len(values)} possible duplicate contact pair{'s' if len(values) != 1 else ''}"
+            else:
+                description = f'{label} {condition} in {count} {noun}'
+            yield f"  WARNING [{first['code']}] {dataset}: {description}."
             lookup_states = sorted({(d['curation'].get('lookup_provider') or '', d['curation']['lookup_status'])
                                     for d in values if d['curation'].get('lookup_status')})
             if lookup_states:
                 yield '    Lookup: ' + '; '.join(f'{provider} {status}'.strip().replace('_', ' ')
                                                 for provider, status in lookup_states) + '.'
-            chosen = values if self.detailed else values[:3]
+            chosen = values if self.detailed or reason == 'publication_candidate' else values[:3]
             if reason in {'publication_candidate', 'probable_duplicate'}:
                 for finding in chosen:
                     yield f"    {finding['message']}"
@@ -108,7 +114,7 @@ class _Groups:
             examples = [f"{d['curation']['entity_id']} (package {d['curation'].get('package_index', 0)} {d['location']})" for d in chosen]
             yield f'    {heading}: ' + '; '.join(examples)
             yield f"    Action: {first['action']}"
-            if not self.detailed and len(values) > 3:
+            if len(chosen) < len(values):
                 yield '    Use -vv or --report-json for all affected locations.'
 
 

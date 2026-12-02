@@ -212,7 +212,8 @@ expected field or containing metadata group. Available lookup context is additiv
 `--report-json -` keeps stdout JSON-only; human output stays on stderr.
 
 When `curation_publication_candidate` appears, follow its JSON pointer to the
-study-level literature record. Check the title, identifiers and byline against
+study-level literature record. The verbose summary lists every distinct candidate paper.
+Check the title, identifiers and byline against
 the study. To confirm the paper, copy its hydrated publication object into
 `series.pubmed_publication` in a reviewed JSON copy. Export that copy to populate
 the IDF publication fields together. Sample- and run-level citations keep their
@@ -317,6 +318,11 @@ and remains partial on later export. This loading fallback also applies with
 `--enrichment off --no-expand-studies`. Supply the study's original IDF and SDRF
 files to recover ArrayExpress metadata. A confirmed access denial is not
 automatically retried; temporary provider failures retain their own retry status.
+
+For a direct ENA conversion with an inaccessible linked ArrayExpress record,
+the warning identifies the linked accession, provider and available HTTP status.
+The ENA output is partial. To use a local copy of the deposited annotations, run
+`msc-convert study.idf.txt --in-type magetab --sdrf-source study.sdrf.txt --out-type magetab --out recovered`.
 
 The summary distinguishes `partial output written` from `no output produced`, with
 the failure stage and suggested action. Exit zero means complete; partial and

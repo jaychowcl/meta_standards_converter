@@ -105,8 +105,10 @@ def test_confirmed_same_name_colleagues_keep_conflicting_personal_identifiers(tm
 def test_verbose_cli_and_report_name_the_same_literature_candidate(tmp_path, capsys):
     from meta_standards_converter.cli.convert import main
     data = package()
-    data['series']['relation'] = [{'type': 'literature cross-reference', 'target': '37104526',
-                                   'reference_source': 'EuropePMC', 'publication': PAPER}]
+    publications = [PAPER, *[{'pubmed_id': str(i), 'title': f'Candidate study {i}'} for i in (1231, 1232, 1233)]]
+    data['series']['relation'] = [
+        {'type': 'literature cross-reference', 'target': paper['pubmed_id'],
+         'reference_source': 'EuropePMC', 'publication': paper} for paper in publications]
     source = tmp_path / 'source.json'
     source.write_text(json.dumps(data))
     assert main([str(source), '--out-type', 'magetab', '--magetab-view', 'curator',
@@ -114,5 +116,7 @@ def test_verbose_cli_and_report_name_the_same_literature_candidate(tmp_path, cap
                  '--report-json', '-', '-v']) == 0
     streams = capsys.readouterr()
     findings = json.loads(streams.out)['items'][0]['diagnostics']
-    candidate, = (d for d in findings if d['code'] == 'curation_publication_candidate')
-    assert candidate['message'] in streams.err and candidate['location'] in streams.err
+    candidates = [d for d in findings if d['code'] == 'curation_publication_candidate']
+    assert len(candidates) == len(publications)
+    for candidate in candidates:
+        assert candidate['message'] in streams.err and candidate['location'] in streams.err

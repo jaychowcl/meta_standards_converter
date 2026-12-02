@@ -460,7 +460,7 @@ class DocsIndexTests(unittest.TestCase):
             self.assertNotIn(stale, guide)
         self.assertIn("codebase.md#unified-cli", guide)
         commands = re.findall(r"`(msc-convert [^`]+)`", guide)
-        self.assertEqual(len(commands), 9)
+        self.assertEqual(len(commands), 10)
         parsed = [_parser().parse_args(shlex.split(command)[1:]) for command in commands]
         provider_inputs = {}
         forced = []
@@ -474,6 +474,11 @@ class DocsIndexTests(unittest.TestCase):
             if args.list_platform_handlers:
                 continue
             self.assertEqual(args.out_type, "magetab")
+            if args.inputs == ["study.idf.txt"]:
+                self.assertEqual(args.in_type, "magetab")
+                self.assertEqual(args.sdrf_sources, ["study.sdrf.txt"])
+                self.assertEqual(args.outdir, "recovered")
+                continue
             self.assertEqual(args.outdir, "magetabs")
             if args.inputs == ["SRP224376"]:
                 self.assertEqual(args.magetab_view, "curator")

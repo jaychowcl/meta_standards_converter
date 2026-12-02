@@ -5129,7 +5129,7 @@ Unexpected exceptions use `conversion_failed` and bounded DEBUG stack locations
 lines, local variables and response bodies are excluded.
 
 `Diagnostic` retains its original arguments and adds optional `action`, `provider`,
-`operation`, `location`, `correlation_id` and optional [curation context](#curation-assessment); absent additions are omitted from
+`operation`, `location`, `correlation_id`, `http_status` for classified linked-source errors, and optional [curation context](#curation-assessment). Absent additions are omitted from
 reports. `ProviderIssue` and `SafeErrorEnvelope` remain the recovery authority.
 A cause keeps its correlation ID through wrapping and cached retrieval. Provider
 issue records are emitted once at their owning recovery boundary.

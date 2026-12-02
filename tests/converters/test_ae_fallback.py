@@ -16,6 +16,34 @@ from tests.support.ae import MAPPINGS
 from tests.support.ae import MAPPINGS, services
 
 
+def test_direct_ena_names_inaccessible_link_in_default_cli(monkeypatch, capsys, tmp_path):
+    from meta_standards_converter.cli import convert
+    ae, study, project = MAPPINGS[0]
+    deps, _ = services(ae, study, project)
+    monkeypatch.setattr(convert, 'Converter', lambda: Converter(services=deps))
+    assert convert.main([study, '--in-type', 'ena', '--out-type', 'magetab', '--out', str(tmp_path),
+                         '--no-peer-provider', '--no-expand-studies', '--progress', 'off',
+                         '--report-json', '-']) == 1
+    out = capsys.readouterr()
+    assert all(value in out.err for value in [ae, 'source_inaccessible', '403', 'IDF', 'SDRF'])
+    item = json.loads(out.out)['items'][0]
+    assert (item['execution'], item['validation'], item['completeness']) == ('succeeded', 'valid', 'partial')
+    issue = next(d for d in item['diagnostics'] if d['code'] == 'source_inaccessible')
+    assert issue['correlation_id'] and issue['location'] == ae and issue['provider'] == 'biostudies'
+    assert issue['http_status'] == 403
+
+
+def test_legacy_linked_enrichment_retains_text_issues():
+    from meta_standards_converter.metadata.archive_enrichment import LinkedArchiveEnricher
+    from meta_standards_converter.miniml import MINiMLCodec
+    deps, data = services(*MAPPINGS[0])
+    package = MINiMLCodec().decode(data, strict=True).package
+    returned, issues = LinkedArchiveEnricher(ae_source=deps['ae_source']).enrich(package)
+    assert returned == package
+    message, = issues
+    assert isinstance(message, str) and 'E-MTAB-16245' in message and 'HTTP 403' in message
+
+
 @pytest.mark.parametrize('mapping', MAPPINGS)
 @pytest.mark.parametrize('preset', ['off', 'standard', 'curators'])
 @pytest.mark.parametrize('expand', [False, True])
