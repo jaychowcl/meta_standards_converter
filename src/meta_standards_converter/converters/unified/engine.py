@@ -195,7 +195,7 @@ class Converter:
             if outfile is not None and outdir is not None:
                 raise ValueError("outfile and outdir are mutually exclusive")
             if outfile is not None and out_type == "magetab":
-                raise ValueError("MAGE-TAB requires outdir")
+                raise ValueError("MAGE-TAB writes an IDF and an SDRF. Choose a folder with --out FOLDER.")
             base_input = input_settings(input_options)
             base_output = settings(output_options, OUTPUT[out_type], "output options")
         except (ValueError, TypeError) as error:
@@ -205,7 +205,15 @@ class Converter:
             context = ExecutionContext(self, runtime, out_type, outfile, outdir, stack)
             planned = self._plan(input, input_manifest, forced, base_input, base_output,
                                  preparation, runtime, out_type, outfile, outdir, context)
-            self._run_items(planned, context, result)
+            try:
+                self._run_items(planned, context, result)
+            except KeyboardInterrupt:
+                for index, (spec, _, _, _, _, _, item_id, _) in enumerate(planned[len(result.items):], len(result.items) + 1):
+                    pending = ConversionItemResult(item_id, source_label(spec.sources), status="skipped", execution="skipped")
+                    with item_scope(pending, index=index, total=len(planned)):
+                        pending.diagnostics.append(Diagnostic("interrupted_before_start", "Interrupted before this input started.",
+                                                              "discovery", "info"))
+                raise
         return result
 
     def _run_items(self, planned, context, result):
@@ -216,15 +224,17 @@ class Converter:
         from meta_standards_converter.metadata.retrieval_budget import _budget_scope, _without_budget
         from meta_standards_converter.metadata.retrieval_budget import _BudgetExhausted
         from meta_standards_converter.provider_issues import collect_provider_issues
+        from meta_standards_converter.magetab.findings import collect_findings
         for spec, kind, chosen, inp, out, error, item_id, preparation in planned:
             item = ConversionItemResult(
                 item_id,
                 source_label(spec.sources),
                 in_type=kind,
                 forced=bool(chosen),
+                provider=kind.split("_")[0] if kind in {"sra_accession", "ena_accession"} else None,
             )
             result.items.append(item)
-            with item_scope(item, total=len(planned), index=len(result.items)), collect_provider_issues(item), _budget_scope(
+            with item_scope(item, total=len(planned), index=len(result.items)), collect_provider_issues(item), collect_findings(item.diagnostics), _budget_scope(
                 runtime['metadata_timeout_seconds'], runtime['metadata_max_requests']):
                 sources = (
                     spec.sources
@@ -358,7 +368,7 @@ class Converter:
                     item.completeness = "partial" if item.artifacts else "unknown"
                     from meta_standards_converter.diagnostics import diagnose
                     diagnostic = diagnose(exc, stage=context.stage, provider=item.provider,
-                                          item_id=item.id, location=item.source)
+                                          item_id=item.id, location=(context.destination if context.stage == 'publication' else None) or item.source)
                     if isinstance(exc, MetadataSourceError):
                         item.provider = exc.provider
                     code = diagnostic.code
@@ -436,7 +446,7 @@ class Converter:
             if not specs:
                 raise ValueError("At least one input or manifest entry is required")
             if outfile is not None and len(specs) > 1:
-                raise ValueError("Batch inputs require outdir")
+                raise ValueError("Multiple inputs need an output folder. Choose one with --out FOLDER.")
             planned = []
             ids = set()
             for index, spec in enumerate(specs, 1):
@@ -529,6 +539,8 @@ class Converter:
                     f"{d.path}: {d.message}",
                     "validation",
                     d.severity,
+                    dataset_id=loaded.metadata.groups[0].dataset_id if len(loaded.metadata.groups) == 1 else None,
+                    field=d.code.replace('_', ' '), location=d.path,
                 )
                 for d in issues
             )

@@ -206,7 +206,7 @@ def detect(value, runtime, limit):
     if token.lstrip().startswith(("{", "[", "<")):
         raise InputError(
             "explicit_type_required",
-            "Inline JSON/XML requires force_in_type or InputSpec.in_type",
+            "Specify the inline JSON or XML format with --in-type (InputSpec.in_type in Python).",
         )
     if is_url(token):
         name = urlsplit(token).path.lower()
@@ -268,6 +268,8 @@ def detect(value, runtime, limit):
             or Path(token).suffix
         ):
             raise InputError("missing_file", "Input path does not exist")
+        if re.match(r"^(GSE|[SED]R[PRXS]|PRJ(?:NA|EB|DB|DA)|SAM(?:N|EA|D)|E-[A-Z]+-)", normalized):
+            raise InputError("invalid_accession", "This study identifier has an unexpected format.")
         raise InputError("unsupported_input", "Unrecognized accession or input")
     if accession.startswith(("SR", "PRJNA", "SAMN")):
         return "sra_accession"

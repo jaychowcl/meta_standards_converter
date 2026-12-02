@@ -473,7 +473,7 @@ For warnings, missing information, archive-specific examples and platform select
   title: Conversion logging and progress
   anchor: conversion-logging
   purpose: Explain provider cause grouping, curation counts/examples, safe DEBUG frames, logging failures, levels, progress and stdout/stderr contracts.
-  keywords: logging, progress, auto, plain, off, DEBUG, INFO, WARNING, ERROR, verbose, quiet, curation, log-file-level, log-format, JSONL, heartbeat, run_id, correlation_id, reporting_failed, partial output
+  keywords: logging, progress, auto, plain, off, DEBUG, INFO, WARNING, ERROR, verbose, quiet, curation, log-file-level, log-format, JSONL, heartbeat, run_id, correlation_id, reporting_failed, partial output, technical details for support, source_no_public_records, protocol_unlinked
   link: [Open section](codebase.md#conversion-logging)
 
 - id: curation-assessment

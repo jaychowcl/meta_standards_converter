@@ -29,7 +29,7 @@ import time
 
 REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path: sys.path.insert(0, str(REPO))
-from tests.support.recorded_replay import HarnessError, ReplayTransport, ReplayBudgetExceeded, assert_occurrences
+from tests.support.recorded_replay import HarnessError, ReplayTransport, ReplayBudgetExceeded, assert_occurrences, is_field_review
 from tests.support.recorded_replay import occurrence_counter
 
 
@@ -490,9 +490,10 @@ def audit(manifest, *, evidence_root=None, artifacts_dir=None, replacement_root=
                                 for axis in ("execution", "validation", "completeness"):
                                     assert getattr(item, axis) == wanted[axis], f"{fmt}/{axis}: {getattr(item, axis)} != {wanted[axis]}"
                                 causes = [{"code": d.code, "stage": d.stage, "severity": d.severity, "message": d.message}
-                                          for d in item.diagnostics if d.severity in {"warning", "error"} and d.curation is None]
+                                          for d in item.diagnostics if d.severity in {"warning", "error"} and d.curation is None
+                                          and not is_field_review(d)]
                                 # Frozen cause goldens predate the advisory checklist.
-                                # Full curation diagnostics remain in call['result'];
+                                # Field review advisories and full curation diagnostics remain in call['result'];
                                 # scientific payload and operational causes stay exact.
                                 if panel is not None and "cause_sha256" in current:
                                     if cause_digest(causes) != current["cause_sha256"]:

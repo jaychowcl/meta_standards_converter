@@ -16,7 +16,7 @@ from meta_standards_converter.cli.convert import main
 from tests.support.conversion import package
 
 
-@pytest.mark.parametrize('flags,visible,detailed', [([], False, False), (['-v'], True, False),
+@pytest.mark.parametrize('flags,visible,detailed', [([], True, False), (['-v'], True, False),
     (['-vv'], True, True), (['--quiet'], False, False)])
 def test_verbose_curation_report_and_scientific_outputs(tmp_path, capsys, flags, visible, detailed):
     data = package()
@@ -52,7 +52,7 @@ def test_verbose_curation_report_and_scientific_outputs(tmp_path, capsys, flags,
     if visible:
         for field in {d['curation']['field'] for d in diagnostics if d.get('curation')}:
             assert field.split('.', 1)[-1].replace('_', ' ') in streams.err
-        if not detailed:
+        if flags == ['-v']:
             examples = [line for line in streams.err.splitlines() if 'Examples: GSM' in line]
             assert examples and all(line.count('(package ') == 3 for line in examples)
     events = [json.loads(line) for line in log.read_text().splitlines()]

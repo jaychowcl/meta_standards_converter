@@ -145,10 +145,11 @@ class MetadataPreparation:
                 if isinstance(exc, _BudgetExhausted):
                     record.update(status='partial', reason='metadata_budget_exhausted')
                     message = f'{identity}: {name}: {exc}; valid candidate retained'
-                else: message = f"{identity}: {name} failed ({type(exc).__name__})"
                 from meta_standards_converter.diagnostics import diagnose
                 from dataclasses import replace
                 cause = diagnose(exc, stage='preparation', location=identity, severity='warning')
+                if not isinstance(exc, _BudgetExhausted):
+                    message = f"{identity}: {name.replace('_', ' ')} could not finish. {cause.message} The available metadata was retained."
                 diagnostics.append(replace(cause, code='source_partial', message=message, operation=name))
 
         from meta_standards_converter.metadata.reconciliation import inspect_recorded_conflicts

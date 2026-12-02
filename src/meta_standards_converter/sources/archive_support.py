@@ -45,6 +45,8 @@ class StudyRecords:
     issues: list[str] = field(default_factory=list)
     failures: list[Exception] = field(default_factory=list, repr=False, compare=False)
 
+    empty_search_provider: str | None = None
+
 
 def accession_kind(value):
     value = str(value).strip().upper()
@@ -54,7 +56,8 @@ def accession_kind(value):
                           ('biosample', r'SAM(?:N|EA|D)\d+')]:
         if re.fullmatch(pattern, value):
             return value, kind
-    raise ValueError('Expected an INSDC study, project, sample, experiment or run accession')
+    from ..converters.unified.contracts import InputError
+    raise InputError('invalid_accession', 'Enter an SRA, ENA or DDBJ study, project, sample, experiment or run accession.')
 
 
 def identifier(node):

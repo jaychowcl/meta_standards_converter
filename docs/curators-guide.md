@@ -47,11 +47,11 @@ Open the `magetabs` folder where you ran the command. You can open both text fil
 - **IDF** (`.idf.txt`) describes the study, its contacts and protocols.
 - **SDRF** (`.sdrf.txt`) lists the samples and their associated files.
 
-The terminal shows the conversion result.
+The terminal lists the files it saved and anything you need to check.
 
 - **complete** — The files are ready to review. Check any curator warnings.
-- **partial** — You can use the files listed. Read the warning to see what is missing.
-- **failed** — MSC could not finish the conversion. Read the error message for the next step.
+- **partial** — Open the listed files and check the warning before using them.
+- **failed** — Read the error for the next step. If you need help, share the technical details at the end.
 
 <a id="main-options"></a>
 <a id="enrichment-presets"></a>

@@ -27,16 +27,30 @@ class _Groups:
         self.groups = OrderedDict()
         self.counts = {}
         self.curation = OrderedDict()
+        self.fields = OrderedDict()
 
     def add(self, diagnostic):
         d = dict(diagnostic)
+        if d.get('provider_issue') and d['code'] == 'source_partial':
+            from ..diagnostics import CATALOGUE
+            issue = d['provider_issue']
+            explanation = CATALOGUE.get(issue['reason'], ('The requested metadata was unavailable.',))[0]
+            operation = issue['operation'].replace('_', ' ')
+            d['message'] = f"{d['provider']} could not finish {operation}. {explanation}"
+            status = issue['error'].get('http_status')
+            if status is not None:
+                d['message'] += f' HTTP {status}.'
         if d.get('curation'):
-            if self.verbose:
-                c = d['curation']
-                key = (c['dataset_id'], c['field'], c['reason'])
-                locations = self.curation.setdefault(key, OrderedDict())
-                occurrence = (c.get('package_index', 0), c['entity_id'], d.get('location'))
-                locations.setdefault(occurrence, d)
+            c = d['curation']
+            key = (c['dataset_id'], c['field'], c['reason'])
+            locations = self.curation.setdefault(key, OrderedDict())
+            occurrence = (c.get('package_index', 0), c['entity_id'], d.get('location'))
+            locations.setdefault(occurrence, d)
+            return
+        if d.get('field') and d.get('severity') == 'warning':
+            key = (d.get('dataset_id'), d['code'], d['field'])
+            occurrence = (d.get('package_index'), d.get('location'), d['message'])
+            self.fields.setdefault(key, OrderedDict()).setdefault(occurrence, d)
             return
         # A shared cause may have several consequences. Uncorrelated diagnostics
         # are grouped only when all their affected context and text agree.
@@ -78,6 +92,22 @@ class _Groups:
         extra = len(self.seen) - len(self.groups)
         if extra:
             yield f'  {extra} additional diagnostic groups; use -v or a DEBUG log for details.'
+        for (dataset, code, field), entries in self.fields.items():
+            values = list(entries.values())
+            shown = values if self.detailed else values[:3]
+            examples = []
+            multiple_packages = len({d.get('package_index') for d in values}) > 1
+            for finding in shown:
+                message = finding['message']
+                location = finding.get('location')
+                if location and location not in message:
+                    message += f" ({location})"
+                if multiple_packages:
+                    message += f" (package {finding['package_index']})"
+                examples.append(message)
+            action = shown[0].get('action')
+            line = f"  [{code}] {dataset or 'Study'} — {field} ({len(values)}): " + ' '.join(examples)
+            yield line if not action else f"{line} {action}"
         for (dataset, field, reason), locations in self.curation.items():
             values = list(locations.values())
             first = values[0]
@@ -96,6 +126,18 @@ class _Groups:
                 description = f"{len(values)} possible duplicate contact pair{'s' if len(values) != 1 else ''}"
             else:
                 description = f'{label} {condition} in {count} {noun}'
+            if not self.verbose:
+                examples = list(dict.fromkeys(d['curation']['entity_id'] for d in values))[:3]
+                evidence = []
+                if reason in {'publication_candidate', 'probable_duplicate', 'supplied_evidence_requires_review'}:
+                    evidence = list(dict.fromkeys(d['message'] for d in values))[:3]
+                statuses = sorted({d['curation']['lookup_status'] for d in values if d['curation'].get('lookup_status')})
+                if statuses:
+                    evidence.append('Lookup: ' + ', '.join(s.replace('_', ' ') for s in statuses) + '.')
+                action = {'publication_candidate': 'Check whether the paper describes the study before adding it to the IDF.',
+                          'probable_duplicate': 'Confirm that both records describe the same person before combining their contact details.'}.get(reason, first['action'])
+                yield f"  [{first['code']}] {dataset}: {description} ({', '.join(examples)}). " + ' '.join([*evidence, action])
+                continue
             yield f"  WARNING [{first['code']}] {dataset}: {description}."
             lookup_states = sorted({(d['curation'].get('lookup_provider') or '', d['curation']['lookup_status'])
                                     for d in values if d['curation'].get('lookup_status')})
@@ -103,7 +145,7 @@ class _Groups:
                 yield '    Lookup: ' + '; '.join(f'{provider} {status}'.strip().replace('_', ' ')
                                                 for provider, status in lookup_states) + '.'
             chosen = values if self.detailed or reason == 'publication_candidate' else values[:3]
-            if reason in {'publication_candidate', 'probable_duplicate'}:
+            if reason in {'publication_candidate', 'probable_duplicate', 'supplied_evidence_requires_review'}:
                 for finding in chosen:
                     yield f"    {finding['message']}"
                     for group in finding['curation'].get('review', {}).get('contributor_groups', ()):
@@ -116,6 +158,8 @@ class _Groups:
             yield f"    Action: {first['action']}"
             if len(chosen) < len(values):
                 yield '    Use -vv or --report-json for all affected locations.'
+        if not self.verbose and any(len(group) > 3 for group in (*self.fields.values(), *self.curation.values())):
+            yield '  Use --report-json to save all affected locations.'
 
 
 def _item_lines(source, identity, status, artifacts):

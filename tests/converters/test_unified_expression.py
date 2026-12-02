@@ -351,3 +351,36 @@ def test_failed_expression_requirements_preserve_independent_dataset(tmp_path):
     assert result.status == "partial", result.to_dict()
     assert (tmp_path / "out/GSE1/GSM1.h5ad").is_file()
     assert any(d.code == "conversion_partial" for d in result.items[0].diagnostics)
+
+
+def test_matrix_reader_reports_orientation_with_sample(tmp_path):
+    from meta_standards_converter.diagnostics import diagnose
+    from meta_standards_converter.expression.assets import Asset
+    from meta_standards_converter.expression.readers import ProcessedAssetReader
+    matrix = tmp_path / 'counts.tsv'
+    matrix.write_text('gene\tcell\nG1\t2\n')
+    asset = Asset(path=str(matrix), scope_id='GSM1', kind='matrix', role='matrix')
+    with pytest.raises(ValueError) as result:
+        ProcessedAssetReader().read(asset, localize=lambda path, **kwargs: path)
+    d = diagnose(result.value, stage='expression')
+    assert (d.code, d.location) == ('orientation_required', 'GSM1')
+    assert '--orientation' in d.action
+
+
+def test_memory_skip_retains_manifest_and_identifies_missing_expression(tmp_path):
+    from meta_standards_converter.converters import PreparationPolicy, RuntimeOptions
+
+    matrix = tmp_path / "counts.tsv"
+    matrix.write_text("gene\tcell\nG1\t2\n")
+    data = package()
+    data["sample"][0]["supplementary_data"] = [{"value": str(matrix)}]
+    outcome = Converter().convert(
+        data, out_type="h5ad", outdir=tmp_path / "out",
+        preparation=PreparationPolicy(enrichment="off", expand_studies=False),
+        runtime=RuntimeOptions(resource_overrides={"max_in_memory_matrix_bytes": 1}),
+    )
+    item, = outcome.items
+    assert any(d.code == "memory_limit" and d.location == "GSM1" for d in item.diagnostics), [(d.code, d.message) for d in item.diagnostics if not d.curation]
+    assert any(d.code == "expression_no_output" for d in item.diagnostics)
+    assert item.status == "failed" and not list((tmp_path / "out").rglob("*.h5ad"))
+    assert any(Path(p).is_file() for k, p in item.artifacts.items() if k.endswith("/manifest"))

@@ -19,12 +19,16 @@ For installation and the usual conversion command, start with the [short curator
 
 At the end of the run, MSC lists each study's result and the paths of any files it wrote. A **complete** study can still have fields that need a curator's judgment. A **partial** result means the study has missing information or conflicting evidence. Check the output paths and the reason given. For a **failed** conversion, start with the named stage and suggested action.
 
+If an archive returns no public read records, check the accession and its release status. If the archive denies access, check access or supply the original files. During a long archive wait, MSC tells you when it will continue automatically.
+
+A warning can identify an SDRF sample whose protocol could not be linked or a run whose read files are incomplete. Check the named sample or run against the original study before using those entries.
+
 The command returns exit code 0 for a complete batch and 1 for a partial or failed conversion. A report or log can also fail after MSC has written the study files. Use the listed paths to find those files. When comparing runs, choose a fresh output folder and report filename. MSC protects existing files from accidental overwrite.
 
 <a id="curation-warnings"></a>
 ## Finding metadata that needs curation
 
-The short guide uses `-v` to show grouped warnings, examples of affected records and a suggested action. Use `-vv` to see every affected location, or add `--report-json findings.json` to save them. Warnings beginning with `curation_` are advisory. They can appear in a complete conversion.
+MSC shows grouped warnings by default. Each names the study, the number of affected records, up to three examples and an action. The short guide uses `-v` for more detail. Use `-vv` to see every affected location, or add `--report-json findings.json` to save them. Warnings beginning with `curation_` are advisory. They can appear in a complete conversion.
 
 If you need to correct the study, save both the editable metadata and the findings. For example, run this command from the folder where you want to work.
 
@@ -32,7 +36,7 @@ If you need to correct the study, save both the editable metadata and the findin
 msc-convert SRP224376 --out-type json --out packages -v --report-json findings.json
 ```
 
-Open `findings.json` to find the warning and its suggested action. Make a copy of `packages/SRP224376.json` called `reviewed.json`. Edit that copy. Each finding gives a `package_index` (the first study is 0) and a `location` starting with `/` that points to the field within that study.
+Open `findings.json` to find the warning and its suggested action. Make a copy of `packages/SRP224376.json` called `reviewed.json`. Edit that copy. For a curation warning, find the study name and `package_index` under `curation`. The first package in each study is 0. The `location` starting with `/` points to the field in that package. File and export warnings can give a filename, sample or run instead.
 
 **Publication candidate.** For `curation_publication_candidate`, check the paper's identifiers, title and author list against the study. The recorded SRP224376 report points to a Europe PMC entry with PMID `37104526` at `/series/relation/2/publication`. If you confirm the paper, copy the whole entry at the reported location into the `pubmed_publication` list under `series`. Create the list if it is absent and keep any other confirmed entries. MSC then writes the PMID, DOI, title and byline together. Citations attached to an individual sample or run retain their original scope.
 
@@ -172,13 +176,15 @@ msc-convert GSE12345 --out-type magetab --platform-handler tenx_v3_droplet_singl
 
 ## Additional options
 
-**Troubleshooting.** For a missing file, check the path and its companion files. For a permission or disk-space error, check the output folder. To share a conversion problem, include the study accession, the warning or error code, its correlation ID if shown, and the log. A quiet run can keep a detailed log with this command.
+**Troubleshooting.** For a missing file, check the path and its companion files. For a permission or disk-space error, check the output folder. For support, share the study accession and the **Technical details for support** section at the end of the terminal output. It gives the archive response or the point where MSC stopped. A quiet run can keep a detailed log with this command.
 
 ```sh
 msc-convert GSE100 --out-type json --out results --quiet --log-file run.jsonl --log-format jsonl
 ```
 
 The log captures DEBUG by default even when the terminal is quiet. Use `--progress plain` for text progress, `--progress off` to hide it, or `--report-json -` to send a structured report to standard output. Human summaries use standard error. [CLI options](codebase.md#unified-cli) · [Logging and progress](codebase.md#conversion-logging)
+
+**Saved studies.** Keep a saved JSON file together with its matching `.msc-receipt` to retain its review history. A separately edited copy has an unknown earlier review status. If a file and its receipt disagree, restore the matching pair or convert the original study again.
 
 **Retrieval limits.** The CLI accepts `--metadata-timeout-seconds` and `--metadata-max-requests`. Both are unlimited by default. Each input shares its allowance across metadata requests, including retries and redirects. When a limit is reached, MSC can return valid partial metadata if available.
 

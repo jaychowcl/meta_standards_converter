@@ -20,6 +20,7 @@ class MetadataSourceError(ValueError):
 
     MESSAGES = {
         "source_inaccessible": "BioStudies reports Study not accessible. Check repository access or supply the study's IDF and SDRF files.",
+        "source_no_public_records": "{archive} returned no public read records for this accession.",
         "source_not_found": "BioStudies did not find the study. Check the accession or supply its IDF and SDRF files.",
         "missing_idf": "The accessible study has no IDF file. Supply an IDF and its SDRFs.",
         "missing_sdrf": "The accessible study has no SDRF file. Supply the missing SDRF with its IDF.",
@@ -37,4 +38,7 @@ class MetadataSourceError(ValueError):
         self.provider = provider
         self.http_status = http_status
         self.retryable = code == "provider_response_invalid"
-        super().__init__(f"{self.accession}: {self.MESSAGES[code]}")
+        message = self.MESSAGES[code].format(archive=provider.upper())
+        if provider != "biostudies" and code == "source_inaccessible":
+            message = f"{provider.upper()} denied access to this study. Check archive access or supply local metadata."
+        super().__init__(f"{self.accession}: {message}")

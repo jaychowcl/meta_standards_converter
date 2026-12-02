@@ -76,6 +76,9 @@ def emit(event_type, *, level="INFO", status=None, duration_seconds=None, **attr
     )
 
 
+PROGRESS_INTERVAL_SECONDS = 30
+
+
 class Operation:
     def __init__(self, component, clock, emitter=None):
         self.component = component
@@ -96,7 +99,7 @@ class Operation:
     def tick(self):
         with self.lock:
             now = self.clock()
-            if now - self.last_tick < 30 or not self.spans:
+            if now - self.last_tick < PROGRESS_INTERVAL_SECONDS or not self.spans:
                 return
             self.last_tick = now
             span = self.spans[-1]
@@ -384,6 +387,8 @@ def item_scope(item, *, total, index):
             count("inputs_finished")
             emit("item_finished", status='interrupted' if interrupted else item.status, index=index, inputs=total,
                  finished=index, execution=item.execution, completeness=item.completeness,
+                 skip_reason=next((d.code for d in item.diagnostics if d.code in {'duplicate_input', 'fail_fast', 'interrupted_before_start'}), None),
+                 error=item.error.to_dict() if item.error else None, retry_at=item.retry_at,
                  validation=item.validation, datasets=len(item.dataset_ids), artifacts=len(item.artifacts), artifact_paths=dict(item.artifacts))
 
 

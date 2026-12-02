@@ -100,7 +100,7 @@ def _sequencing(handler, path, by_sample, decisions):
             candidates = narrowed
     decisions = {d.handler in SEQUENCING_TECHNOLOGIES for _, d in candidates}
     if len(decisions) != 1:
-        _warn(handler, 'nucleic acid sequencing protocol: ambiguous workflow technology; Protocol REF not added.')
+        warn_unlinked_protocol(handler, 'nucleic acid sequencing protocol: ambiguous workflow technology; Protocol REF not added.', ', '.join(sorted(sample_ids | run_ids)))
     return decisions == {True}
 
 
@@ -120,7 +120,10 @@ def _boundary(steps, kind):
     return None
 
 
-def _warn(handler, message):
+def warn_unlinked_protocol(handler, message, identity):
+    from .findings import report
+    report('protocol_unlinked', message, field='Protocol REF', location=identity,
+           action='Review this sample in the SDRF and link the correct IDF protocol when the study describes the step.')
     if message not in handler.audit.warnings:
         handler.audit.warnings.append(message)
 
@@ -144,7 +147,7 @@ def complete_canonical_protocols(handler, paths):
             position = _boundary(steps, kind)
             if position is None:
                 identity = path.get('id') or next((s.get('name') for s in steps if s.get('name')), 'unnamed')
-                _warn(handler, f'{kind}: no usable workflow boundary for {identity}; definition retained, Protocol REF not added.')
+                warn_unlinked_protocol(handler, f'{kind}: no usable workflow boundary for {identity}; definition retained, Protocol REF not added.', identity)
                 continue
             steps.insert(position, {'kind': 'protocol_application', 'protocol_ref': reference})
 

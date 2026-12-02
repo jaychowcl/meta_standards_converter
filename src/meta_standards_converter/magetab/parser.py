@@ -116,14 +116,18 @@ class AEParser:
     @measured("parse")
     def parse(self, source: MAGETabInput) -> MINiMLPackage:
         self.warnings = []
+        self._finding_study = source.idf.name
         self._protocol_projection_conflicts = set()
         self.file_catalogue = source.file_catalogue
         idf_rows = self._table(source.idf.text, source.idf.name, rectangular=False)
         if not idf_rows:
-            raise ValueError(f"MAGE-TAB IDF {source.idf.name} is empty.")
+            from .validation import MAGETabValidationError
+            raise MAGETabValidationError(f"MAGE-TAB IDF {source.idf.name} is empty.", document='IDF',
+                filename=source.idf.name, origin='input', reason='The supplied IDF is empty.')
         idf = self._idf_index(idf_rows)
         protocols = self._protocols(idf)
         series = self._series(idf, idf_rows)
+        self._finding_study = series.get("iid") or source.idf.name
         idf_comments = self._idf_comments(idf_rows)
         if idf_comments:
             series["comments"] = idf_comments
@@ -176,7 +180,8 @@ class AEParser:
             if row and normalized_label(row[0]) not in self.KNOWN_IDF_LABELS
         ]
         for row in unmapped_rows:
-            self._warn(f"Unmapped IDF row {row['label']} is outside the semantic MSC MINiML model.")
+            self._warn(f"Unmapped IDF row {row['label']} is outside the semantic MSC MINiML model.",
+                       field=row["label"], location=source.idf.name)
 
         package = {
             "version": MAGETAB_VERSION,
@@ -241,7 +246,9 @@ class AEParser:
         mapping = typed.to_mapping()
         for occurrence in mapping.get('extensions', {}).get('magetab', {}).get('unbound_annotations', []):
             self._warn(f"Unbound annotation {occurrence.get('header')} at {occurrence.get('sdrf')} "
-                       f"row {occurrence.get('row_index')}, column {occurrence.get('column_index')}; preserved without assigning it to another node.")
+                       f"row {occurrence.get('row_index')}, column {occurrence.get('column_index')}; preserved without assigning it to another node.",
+                       field=occurrence.get('header') or "SDRF annotation",
+                       location=f"{occurrence.get('sdrf')} row {occurrence.get('row_index')}, column {occurrence.get('column_index')}")
         from meta_standards_converter.miniml import MINiMLCodec
         for sample in mapping.get("sample", []):
             for i, channel in enumerate(sample.get("channel", [])):
@@ -265,8 +272,11 @@ class AEParser:
             width = len(rows[0])
             for index, row in enumerate(rows[1:], start=2):
                 if len(row) != width:
-                    raise ValueError(
-                        f"MAGE-TAB SDRF {name} row {index} has {len(row)} columns; expected {width}."
+                    from .validation import MAGETabValidationError
+                    raise MAGETabValidationError(
+                        f"MAGE-TAB SDRF {name} row {index} has {len(row)} columns; expected {width}.",
+                        document='SDRF', row=index, filename=name, origin='input',
+                        reason=f"The row has {len(row)} cells for {width} columns."
                     )
         return rows
 
@@ -308,7 +318,10 @@ class AEParser:
                 "database": database,
             })
         if not accessions:
-            raise ValueError("MAGE-TAB IDF contains no usable investigation or secondary accession.")
+            from .validation import MAGETabValidationError
+            raise MAGETabValidationError("MAGE-TAB IDF contains no usable investigation or secondary accession.",
+                document="IDF", field="Investigation Accession", origin="input", filename=self._finding_study,
+                reason="The study identifier is missing. Supply its investigation or secondary accession.")
 
         series = {
             "iid": self._series_iid(
@@ -542,7 +555,9 @@ class AEParser:
             if value == normalized_label(label)
         ]
         if not identity_indexes:
-            raise ValueError(f"MAGE-TAB SDRF {filename} has no Source, Sample, or Assay identity column.")
+            from .validation import MAGETabValidationError
+            raise MAGETabValidationError(f"MAGE-TAB SDRF {filename} has no Source, Sample, or Assay identity column.",
+                document="SDRF", row=1, filename=filename, origin="input", reason="The sample identity column is missing.")
         occurrence = {}
         for index, label in enumerate(header):
             key = normalized[index]
@@ -556,7 +571,7 @@ class AEParser:
                     "values": [row[index] for row in rows],
                 }
                 unmapped.append(item)
-                self._warn(f"Unmapped SDRF column {label} preserved as an assay-node comment.")
+                self._warn(f"Unmapped SDRF column {label} preserved as an assay-node comment.", field=label, location=filename)
 
         for row in rows:
             identity = self._row_identity(header, row)
@@ -876,7 +891,7 @@ class AEParser:
             target[key] = value
         elif target[key] != value:
             self._warn(
-                f"conflicting {key} values for {context}; keeping {target[key]!r} and dropping {value!r}."
+                f"conflicting {key} values for {context}; keeping {target[key]!r} and dropping {value!r}.", field=key, location=context
             )
 
     def _known_sdrf_header(self, label):
@@ -933,9 +948,13 @@ class AEParser:
             return investigation[0]
         return accessions[0]["value"]
 
-    def _warn(self, message):
+    def _warn(self, message, *, field="MAGE-TAB annotation", location=None):
         if not hasattr(self, "warnings"):
             self.warnings = []
         if message not in self.warnings:
             self.warnings.append(message)
-            logger.warning(message)
+            from .findings import report
+            if not report('import_annotation', message, field=field, location=location or getattr(self, '_finding_study', None),
+                          study=getattr(self, '_finding_study', None), stage='load',
+                          action='Compare this annotation with the original IDF or SDRF before using the converted field.'):
+                logger.warning(message)

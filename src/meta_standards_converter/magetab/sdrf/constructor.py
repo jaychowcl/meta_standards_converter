@@ -72,6 +72,10 @@ class SDRFConstructor():
                     scopes.append((_PathScope(sample, channel, run), decision))
                     for diagnostic in decision.diagnostics:
                         message = f"Sample {operation.sample_accession(sample)} technology {diagnostic.code}: {', '.join(diagnostic.paths)}"
+                        from ..findings import report
+                        subject = (run or {}).get('run') or operation.sample_accession(sample)
+                        report('assay_technology_uncertain', message, field='Technology Type', location=subject,
+                               action='Check the sample and run against the original assay description.')
                         if message not in operation.audit.warnings:
                             operation.audit.warnings.append(message)
         keys = {decision.handler for _, decision in scopes}

@@ -11,6 +11,13 @@ import xml.etree.ElementTree as ET
 from .archive_support import attempt, chunks
 
 
+class SearchIssues(list):
+    """Keep transport evidence with the existing list of inventory messages."""
+    def __init__(self):
+        super().__init__()
+        self.failures = []
+
+
 class EntrezRecords:
     base = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
 
@@ -18,7 +25,7 @@ class EntrezRecords:
         self.http, self.page_size = http, page_size
 
     def search(self, term, db='sra'):
-        ids, issues, start, count = [], [], 0, None
+        ids, issues, start, count = [], SearchIssues(), 0, None
         history = {}
         while count is None or start < count:
             try:
@@ -30,7 +37,9 @@ class EntrezRecords:
                 if result.get('errorlist', {}).get('fieldsnotfound'):
                     raise ValueError('Unsupported Entrez search field')
                 count = int(result['count'])
-                page = result.get('idlist', [])
+                page = result['idlist']
+                if count < 0 or not isinstance(page, list) or any(not isinstance(uid, str) for uid in page):
+                    raise ValueError('Invalid Entrez inventory')
                 if not page and start < count:
                     raise ValueError('Entrez inventory ended early')
                 ids.extend(page)
@@ -39,6 +48,10 @@ class EntrezRecords:
                 from ..metadata.retrieval_budget import _BudgetExhausted
                 if isinstance(error, _BudgetExhausted): raise
                 issues.append(f'{db} inventory: {type(error).__name__}')
+                if isinstance(error, (KeyError, ValueError, TypeError, AttributeError)) and not getattr(error, 'code', None) and not getattr(error, '_msc_provider_issue', None):
+                    from .errors import MetadataSourceError
+                    error = MetadataSourceError('provider_response_invalid', 'study', provider='sra')
+                issues.failures.append(error)
                 break
         unique = list(dict.fromkeys(ids))
         if len(unique) != len(ids):

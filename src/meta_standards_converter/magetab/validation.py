@@ -14,7 +14,15 @@ import re
 
 
 class MAGETabValidationError(ValueError):
-    """A constructed document cannot safely be published as MAGE-TAB."""
+    """A document failed a structural check. Only explicit coordinates enter reports."""
+
+    def __init__(self, message, *, document=None, row=None, column=None, field=None,
+                 reason=None, origin='generated', filename=None):
+        super().__init__(message)
+        coordinates = dict(document=document, row=row, column=column, field=field,
+                           reason=reason, origin=origin, filename=filename)
+        self.detail = {k: v for k, v in coordinates.items() if v is not None} if reason else {}
+        self.location = filename
 
 
 def normalized(value):
@@ -58,15 +66,16 @@ def validate_magetab(rows):
     known_sources = {text(v) for v in declarations.get("termsourcename", []) if text(v)}
     missing = used_term_sources(rows) - known_sources
     if missing:
-        raise MAGETabValidationError(f"Undeclared term source references: {', '.join(sorted(missing))}")
+        raise MAGETabValidationError(f"Undeclared term source references: {', '.join(sorted(missing))}",
+            document="IDF", field="Term Source Name", reason="A referenced vocabulary is undeclared.")
     protocols = {text(v) for v in declarations.get("protocolname", []) if text(v)}
     factors = {normalized(v) for v in declarations.get("experimentalfactorname", []) if text(v)}
     tables = [r[1] for r in rows if r and normalized(r[0]) == "sdrffile" and len(r) > 1]
     if not tables:
-        raise MAGETabValidationError("MAGE-TAB requires an SDRF table")
+        raise MAGETabValidationError("MAGE-TAB requires an SDRF table", document="IDF", field="SDRF File", reason="The SDRF table is missing.")
     for table in tables:
         if not isinstance(table, list) or not table or not isinstance(table[0], (tuple, list)):
-            raise MAGETabValidationError("SDRF File must contain a nonempty table before publication")
+            raise MAGETabValidationError("SDRF File must contain a nonempty table before publication", document="SDRF", reason="The SDRF table is empty.")
         headers = table[0]
         factor_block = False
         for i, header in enumerate(headers):
@@ -75,19 +84,25 @@ def validate_magetab(rows):
             if factor_block and not (is_factor or label in {"termsourceref", "termaccessionnumber", "unit"}
                                      or label.startswith(("unit[", "comment["))):
                 raise MAGETabValidationError(
-                    f"SDRF column {i + 1}: Factor Value columns must occur after all element nodes and their attributes")
+                    f"SDRF column {i + 1}: Factor Value columns must occur after all element nodes and their attributes",
+                    document="SDRF", column=i+1, field="Factor Value", reason="The experimental factor columns are out of order.")
             factor_block = factor_block or is_factor
             if label in {"termsourceref", "termaccessionnumber"}:
                 previous = headers[i - 1] if i else ""
                 if not (_qualifiable(previous) or (label == "termaccessionnumber" and normalized(previous) == "termsourceref")):
-                    raise MAGETabValidationError(f"SDRF column {i + 1}: unbound {header}")
+                    raise MAGETabValidationError(f"SDRF column {i + 1}: unbound {header}", document="SDRF",
+                        column=i+1, field=header, reason="The vocabulary qualifier is unattached.")
             match = re.fullmatch(r"factorvalue\[(.*?)\](?:\(.*\))?", label)
             if match and match[1] not in factors:
-                raise MAGETabValidationError(f"SDRF column {i + 1}: undeclared experimental factor {match[1]!r}")
+                raise MAGETabValidationError(f"SDRF column {i + 1}: undeclared experimental factor {match[1]!r}", document="SDRF",
+                    column=i+1, field="Factor Value", reason="The experimental factor is missing from the IDF.")
         for number, row in enumerate(table[1:], 2):
             if len(row) != len(headers):
-                raise MAGETabValidationError(f"SDRF row {number}: {len(row)} cells, expected {len(headers)}")
+                raise MAGETabValidationError(f"SDRF row {number}: {len(row)} cells, expected {len(headers)}", document="SDRF",
+                    row=number, reason=f"The row has {len(row)} cells for {len(headers)} columns.")
             for i, header in enumerate(headers):
                 if normalized(header) == "protocolref" and text(row[i]) and text(row[i]) not in protocols:
-                    raise MAGETabValidationError(f"SDRF row {number}, column {i + 1}: undeclared protocol {text(row[i])!r}")
+                    raise MAGETabValidationError(f"SDRF row {number}, column {i + 1}: undeclared protocol {text(row[i])!r}",
+                        document="SDRF", row=number, column=i+1, field="Protocol REF",
+                        reason="The referenced protocol is missing from the IDF.")
     return rows

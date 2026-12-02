@@ -19,6 +19,9 @@ class _SingleCellSequencingSDRFHandler(_SequencingSDRFHandler):
         result = resolve_chemistry(sample, channel=channel, run=run, series=self.data.get("series"))
         for diagnostic in result.diagnostics:
             message = f"Sample {self.sample_accession(sample=sample)} chemistry {diagnostic.code}: {', '.join(diagnostic.paths)}"
+            from ...findings import report
+            report('assay_chemistry_uncertain', message, field='chemistry', location=self.sample_accession(sample),
+                   action='Check the library chemistry in the original sample description.')
             if message not in self.audit.warnings:
                 self.audit.warnings.append(message)
         return [SDRFAttr(label=f"Comment[{name}]", value=value) for name, value in result.attributes]

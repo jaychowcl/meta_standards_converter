@@ -64,9 +64,11 @@ class SourcePlanner:
             if force_reprocess:
                 candidates = [asset for asset in candidates if asset.kind == "raw"]
                 if not candidates:
-                    raise ValueError(f"{sample_id} has no raw FASTQ files for forced reprocessing.")
+                    from ..converters.unified.contracts import InputError
+                    raise InputError('sample_binding_required', f"{sample_id} has no raw FASTQ files for forced reprocessing.", location=sample_id)
             if not candidates:
-                raise ValueError(f"{sample_id} has no supported H5AD, matrix, or raw FASTQ source.")
+                from ..converters.unified.contracts import InputError
+                raise InputError('sample_binding_required', f"{sample_id} has no supported H5AD, matrix, or raw FASTQ source.", location=sample_id)
             planned[sample_id] = max(
                 candidates,
                 key=lambda asset: (

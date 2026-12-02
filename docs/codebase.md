@@ -4948,7 +4948,7 @@ retain their existing scientific contracts.
 
 | Console | Behavior |
 | --- | --- |
-| default | Automatic interactive progress; one compact summary per input, then command totals |
+| default | Grouped curator warnings with counts and up to three examples, written paths, command totals and technical details for support |
 | `-v` | INFO progress/statistics and every diagnostic group; curation counts and up to three example locations |
 | `-vv` | DEBUG decisions, requests, nested stage detail and every curation location |
 | `--quiet` | ERROR only; no progress or human summary; machine-readable output remains |
@@ -4959,7 +4959,13 @@ reduce file detail. Ordinary module records are normalized into the same envelop
 Files contain semantic events, not animation frames; raw payloads and exception dumps
 are excluded. Unexpected internal failures include at most five chained exception
 types and twenty module/function/line frames per cause at DEBUG. No source lines,
-locals or raw exception messages are recorded.
+locals or raw exception messages are recorded. On the terminal the support section follows command totals and groups evidence by correlation ID. It includes safe stack frames for unexpected internal failures and the provider response and retry information for archive problems. The file log keeps chronological events. A provider wait of at least 30 seconds gives one notice per provider and input when progress is enabled.
+
+The following helpers preserve findings and their context across the public converter.
+
+- `meta_standards_converter.sources.entrez_records.SearchIssues` retains inventory exceptions alongside the legacy list of issues. `meta_standards_converter.diagnostics.retry_advice` formats the provider's retry eligibility and UTC time. [Archive inventory](../src/meta_standards_converter/sources/entrez_records.py) · [Diagnostics](../src/meta_standards_converter/diagnostics.py)
+- `meta_standards_converter.magetab.findings.collect_findings` collects review findings for one input. `meta_standards_converter.magetab.findings.study_scope` binds the study and its zero-based package index. `meta_standards_converter.magetab.findings.report` retains the affected field, location and action. `meta_standards_converter.magetab.required_protocols.warn_unlinked_protocol` also updates the package's SDRF audit. [Findings](../src/meta_standards_converter/magetab/findings.py) · [Protocol links](../src/meta_standards_converter/magetab/required_protocols.py)
+- `meta_standards_converter.diagnostics.ReportDestinationError` identifies a blocked auxiliary destination before writing. `meta_standards_converter.cli.support.SupportDetails` groups sanitised causes and traceback frames for the terminal footer. [Reporting](../src/meta_standards_converter/diagnostics.py) · [Terminal details](../src/meta_standards_converter/cli/support.py)
 
 Console diagnostics group by correlated cause and input. Uncorrelated diagnostics
 combine only when code, provider, operation, stage, location and message agree.
@@ -4968,8 +4974,9 @@ additional groups, and show usable output paths and recovery actions. `-v` shows
 all groups; file events and structured reports retain individual occurrences.
 Curation advisories use study/field/reason grouping instead of cause grouping;
 counts distinguish affected entities from multiple locations on one entity.
-They are suppressed on the ordinary console and under `--quiet`, while requested
-logs and result reports retain them. See [curation assessment](#curation-assessment).
+The ordinary console shows one line per group. Quiet mode suppresses advisories. Requested logs and result reports retain individual findings. See [curation assessment](#curation-assessment).
+A successful zero-hit native search carries `source_no_public_records`; failed requests keep their provider diagnosis. The import and export paths attach actionable protocol, technology, file and annotation findings to the current conversion item during the same render. Structural validation diagnostics include the document, origin and available row, column and field coordinates. A saved JSON without a verified review history can still be converted. A mismatching receipt is an input error.
+
 A verified ENA fallback groups the original BioStudies denial and ENA consequence,
 while optional failures from other providers remain separate. The human summary
 states partial output written, failure with retained artifacts, or no output
@@ -5088,7 +5095,7 @@ and `SafeErrorEnvelope`; neither retries nor console strings drive classificatio
 `cli.summaries._Groups` groups advisories by study, canonical field and reason,
 deduplicates the same occurrence, and counts affected entities. `-v` shows all
 groups and the first three locations; `-vv` expands every location. The console
-handler alone suppresses new advisories at default/quiet levels. Python results,
+handler shows compact advisories by default and suppresses them in quiet mode. Python results,
 JSON reports and requested text/JSONL logs retain complete diagnostic evidence
 independently of console verbosity. File-level filters still apply.
 
