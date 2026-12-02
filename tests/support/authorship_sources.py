@@ -289,6 +289,21 @@ def geo_contact_idf_checks(docs, document):
     return checks
 
 
+def _owner_contact_fields(checks, scope, expected, candidates, evidence, *, ambiguous=False):
+    """Assess fields shared by source-equivalent records, or retain the identity uncertainty."""
+    # Distinct personal identifiers can distinguish people with the same name.
+    identities = {tuple(sorted(record.items())) for record in candidates}
+    ambiguous = ambiguous or len(identities) > 1
+    actual = dict(next(iter(identities))) if len(identities) == 1 else {}
+    for key, value in expected.items():
+        if value:
+            finding = comparison(scope, key, value, actual.get(key), evidence)
+            if ambiguous:
+                finding.update(classification=UNRESOLVED,
+                    reason='The available contact records do not establish one identity for this BioSample owner.')
+            checks.append(finding)
+
+
 def native_contact_checks(docs, package, document):
     """Bind BioSample owner contacts to their own sample, then IDF presentation."""
     checks, organizations_only = [], []
@@ -313,29 +328,42 @@ def native_contact_checks(docs, package, document):
                     'assessment': 'Owner organization is not a named publication author or personal contact.'})
                 continue
             candidates = [item for item in package.get('sample', []) if accession in {a.get('value') for a in item.get('accession', [])}]
-            if len(candidates) != 1: continue
-            refs = {r.get('ref') for r in candidates[0].get('contact_ref', [])}
+            refs = {r.get('ref') for sample_record in candidates for r in sample_record.get('contact_ref', [])}
             eligible = [contributors[ref] for ref in refs if ref in contributors]
             for person in people:
                 expected = {field: person.findtext('Name/' + tag) for field, tag in [('first', 'First'), ('middle', 'Middle'), ('last', 'Last')]}
                 found = [item for item in eligible if all((item.get('person', {}).get(key) or '') == (value or '') for key, value in expected.items())]
-                actual = found[0] if len(found) == 1 else {}
-                for key, value in expected.items():
-                    if value:
-                        checks.append(comparison(f'BioSample/{accession}/contact/JSON', key, value,
-                            actual.get('person', {}).get(key), provenance(doc, f'BioSample[{accession}]/Owner/Contacts/Contact/Name')))
-                if person.get('email'):
-                    checks.append(comparison(f'BioSample/{accession}/contact/JSON', 'email', person.get('email'), actual.get('email'),
-                        provenance(doc, f'BioSample[{accession}]/Owner/Contacts/Contact/@email')))
+                organization = owner.findtext('Name')
+                scoped, unscoped = [], []
+                for item in found:
+                    org = organizations.get((item.get('organization_ref') or {}).get('ref'), {})
+                    if (org.get('role') == 'owner' and org.get('sample_accession') == accession
+                            and (not organization or org.get('name') == organization)):
+                        scoped.append(item)
+                    elif not org.get('sample_accession') and (not organization or
+                            (org.get('name') or item.get('organization')) in (None, organization)):
+                        unscoped.append(item)
+                selected = scoped or unscoped
+                email = person.get('email')
+                if email:
+                    matches = [p for p in selected if p.get('email') == email]
+                    selected = matches or selected
+                identities = [{**{key: item.get('person', {}).get(key) for key in expected}, 'email': item.get('email'),
+                               'identifiers': tuple(sorted((r['database'], r['value']) for r in item.get('accession', [])
+                                                           if r.get('database') and r.get('value')))} for item in selected]
+                evidence = provenance(doc, f'BioSample[{accession}]/Owner/Contacts/Contact')
+                _owner_contact_fields(checks, f'BioSample/{accession}/contact/JSON', dict(expected, email=email),
+                    identities, evidence, ambiguous=len(candidates) > 1 or bool(unscoped and not scoped))
+                if not document:
+                    continue
                 displayed = [item for item in idf_contacts if all((item.get('Person ' + label) or '') == (expected.get(field) or '')
                     for field, label in [('first', 'First Name'), ('middle', 'Mid Initials'), ('last', 'Last Name')])]
-                if len(displayed) == 1:
-                    for field, label in [('first', 'First Name'), ('middle', 'Mid Initials'), ('last', 'Last Name')]:
-                        if expected[field]: checks.append(comparison(f'BioSample/{accession}/contact/IDF', 'Person ' + label,
-                            expected[field], displayed[0].get('Person ' + label), provenance(doc, f'BioSample[{accession}]/Owner/Contacts')))
-                    if owner.findtext('Name'):
-                        checks.append(comparison(f'BioSample/{accession}/contact/IDF', 'Person Affiliation', owner.findtext('Name'),
-                            displayed[0].get('Person Affiliation'), provenance(doc, f'BioSample[{accession}]/Owner/Name')))
+                expected_idf = {'Person First Name': expected['first'], 'Person Mid Initials': expected['middle'],
+                                'Person Last Name': expected['last'], 'Person Affiliation': organization, 'Person Email': email}
+                matching = [p for p in displayed if all(not expected_idf[k] or p.get(k) == expected_idf[k]
+                            for k in ('Person Affiliation', 'Person Email'))]
+                _owner_contact_fields(checks, f'BioSample/{accession}/contact/IDF', expected_idf,
+                                      matching or displayed, evidence)
     return {'checks': checks, 'organization_only_evidence': organizations_only}
 
 

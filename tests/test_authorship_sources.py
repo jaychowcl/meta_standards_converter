@@ -75,3 +75,30 @@ def test_organization_only_owner_is_not_a_person_or_paper_author():
     result = native_contact_checks(docs, {'sample': []}, [])
     assert not result['checks']
     assert result['organization_only_evidence'][0]['organization'] == 'Research Institute'
+
+
+def test_sample_owner_can_have_multiple_source_attributed_contact_records():
+    from tests.support.authorship_fidelity import EQUIVALENT, LOSS, UNRESOLVED
+    docs = [document('<BioSample accession="SAMN1"><Owner><Name>Lab</Name><Contacts><Contact>'
+                     '<Name><First>Alice</First><Last>A</Last></Name></Contact></Contacts></Owner></BioSample>')]
+    def contact(iid, org, email):
+        return {'iid': iid, 'person': {'first': 'Alice', 'last': 'A'},
+                'organization_ref': {'ref': org}, 'email': email}
+    sample = {'accession': [{'value': 'SAMN1'}], 'contact_ref': [{'ref': k} for k in ('geo', 'native', 'peer')]}
+    data = {'sample': [sample], 'organization': [
+        {'iid': 'own', 'name': 'Lab', 'role': 'owner', 'sample_accession': 'SAMN1'},
+        {'iid': 'other', 'name': 'Lab', 'role': 'owner', 'sample_accession': 'SAMN2'}],
+        'contributor': [contact('geo', 'other', 'other@example.org'), contact('native', 'own', 'alice@example.org'),
+                        contact('peer', 'own', 'alice@example.org')]}
+    def classes():
+        return [c['classification'] for c in native_contact_checks(docs, data, [])['checks']]
+    assert classes() == [EQUIVALENT, EQUIVALENT]
+    for accession, record in zip(('0000-1', '0000-2'), data['contributor'][1:]):
+        record['accession'] = [{'database': 'ORCID', 'value': accession}]
+    assert classes() == [UNRESOLVED, UNRESOLVED]
+    data['contributor'][-1]['email'] = 'someone@example.org'
+    assert classes() == [UNRESOLVED, UNRESOLVED]
+    docs[0]['xml'].find('.//Contact').set('email', 'alice@example.org')
+    assert classes() == [EQUIVALENT] * 3
+    sample['contact_ref'] = [{'ref': 'geo'}]
+    assert classes() == [LOSS] * 3
