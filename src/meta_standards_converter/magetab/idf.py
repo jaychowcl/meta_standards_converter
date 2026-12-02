@@ -21,6 +21,62 @@ logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
 
+def _declaration_cleaner(data):
+    from .text import geo_origin, literal
+    if geo_origin(data):
+        return literal
+    def clean(value):
+        if value is not None:
+            return " ".join(str(value).split()) or None
+    return clean
+
+
+def _declarations(data):
+    """Resolve a declaration from one compatible, source-attributed term."""
+    from .technology import _items
+    from .text import geo_origin
+    geo = geo_origin(data)
+    clean = _declaration_cleaner(data)
+    designs, factors, conflicts = {}, {}, []
+    for series in _items(data.get('series')):
+        if not isinstance(series, dict):
+            continue
+        for field, groups in (('type', designs), ('variable', factors)):
+            for index, item in enumerate(_items(series.get(field))):
+                if field == 'variable' and not isinstance(item, dict):
+                    continue
+                typed = item.get('type') if field == 'variable' else item
+                term = typed if isinstance(typed, dict) else {'value': typed}
+                label = clean(term.get('value') or term.get('name'))
+                if field == 'type':
+                    name, key, identity = label, label, (label,)
+                else:
+                    name = clean(item.get('name') or item.get('factor') or item.get('tag'))
+                    identity = (name, label if geo else label or name)
+                    key = name.casefold() if name else None
+                if key:
+                    groups.setdefault(key, []).append((identity, clean(term.get('term_source_ref')),
+                                                       clean(term.get('term_accession_number')), f'/series/{field}/{index}'))
+
+    def resolve(groups):
+        rows = []
+        for entries in groups.values():
+            primary, source, accession, path = entries[0]
+            terms = {(s, a) for _, s, a, _ in entries if s or a}
+            # A complete candidate must contain every supplied component. Separate
+            # source-only and accession-only occurrences cannot establish a pair.
+            candidates = [(s, a) for s, a in terms
+                          if all((not x or s == x) and (not y or a == y) for x, y in terms)]
+            if any(identity[1:] != primary[1:] for identity, *_ in entries) or (terms and len(candidates) != 1):
+                conflicts.append((path, primary[0]))
+            elif candidates:
+                source, accession = candidates[0]
+            rows.append((*primary, source, accession))
+        return rows
+
+    return resolve(designs), resolve(factors), conflicts
+
+
 class IDFConstructor():
     def _as_list(self, value):
         if value is None:
@@ -100,7 +156,16 @@ class IDFConstructor():
     def _idf_platform_specific(self, data: dict, technology_type=None) -> list:
         handler_class = self._platform_idf_handler_class(technology_type=technology_type)
         handler = handler_class(parent=self, data=data, technology_type=technology_type)
-        return handler.build()
+        rows = handler.build()
+        from .experiment_type import _experiment_types
+        values, ambiguous = _experiment_types(data, technology_type)
+        if values or ambiguous:
+            row = self._optional_row(rows, 'Comment[AEExperimentType]')
+            if row is not None:
+                row[1:] = values
+            elif values:
+                rows.append(['Comment[AEExperimentType]', *values])
+        return rows
 
     def _platform_idf_handler_class(self, technology_type=None):
         return {
@@ -267,42 +332,12 @@ class IDFConstructor():
         """
         extracts experimental design and factors from miniml json to return list of lists as header as first element in lists
         """
-        from .text import geo_origin, literal
+        from .text import geo_origin
         geo = geo_origin(data)
-        def clean(value):
-            if geo:
-                return literal(value)
-            if value is None:
-                return None
-            cleaned = " ".join(str(value).replace("\t", " ").replace("\n", " ").split())
-            return cleaned or None
-
+        clean = _declaration_cleaner(data)
         factors = {}
         factor_order = []
-        declared_designs = []
-        declared_factors = []
-
-        for series in self._as_list(data.get("series")):
-            if not isinstance(series, dict):
-                continue
-            for design in self._as_list(series.get("type")):
-                value = design.get("value") or design.get("name") if isinstance(design, dict) else design
-                value = clean(value)
-                source = clean(design.get("term_source_ref")) if isinstance(design, dict) else None
-                accession = clean(design.get("term_accession_number")) if isinstance(design, dict) else None
-                if value and not any(item[0] == value for item in declared_designs):
-                    declared_designs.append((value, source, accession))
-            for variable in self._as_list(series.get("variable")):
-                if not isinstance(variable, dict):
-                    continue
-                name = clean(variable.get("name") or variable.get("factor") or variable.get("tag"))
-                typed = variable.get("type")
-                factor_type = clean(typed.get("value")) if isinstance(typed, dict) else clean(typed)
-                factor_type = factor_type if geo else factor_type or name
-                source = clean(typed.get("term_source_ref")) if isinstance(typed, dict) else None
-                accession = clean(typed.get("term_accession_number")) if isinstance(typed, dict) else None
-                if name and not any(item[0].lower() == name.lower() for item in declared_factors):
-                    declared_factors.append((name, factor_type, source, accession))
+        declared_designs, declared_factors, _ = _declarations(data)
 
         for sample in self._as_list(data.get("sample")):
             if not isinstance(sample, dict):

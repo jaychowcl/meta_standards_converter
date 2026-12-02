@@ -266,12 +266,16 @@ class INSDCWebfetcher():
         if layout_node is not None and list(layout_node):
             layout = self._strip_ns(tag=list(layout_node)[0].tag).upper()
 
-        return {
+        fields = {
             "library_layout": self._clean_sdrf_text(layout),
             "library_selection": self._find_text(node=library, path="./LIBRARY_SELECTION"),
             "library_source": self._find_text(node=library, path="./LIBRARY_SOURCE"),
             "library_strategy": self._find_text(node=library, path="./LIBRARY_STRATEGY"),
         }
+        name = self._find_text(node=library, path="./LIBRARY_NAME")
+        if name:
+            fields["library_name"] = name
+        return fields
 
     def _parse_sra_sample_ids(self, sample: ET.Element) -> dict:
         ids = {

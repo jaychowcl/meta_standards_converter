@@ -138,7 +138,7 @@ def sample_record(node, primary):
 def library(experiment):
     descriptor = experiment.find('DESIGN/LIBRARY_DESCRIPTOR') if experiment is not None else None
     result = {}
-    for name in ('strategy', 'source', 'selection'):
+    for name in ('strategy', 'source', 'selection', 'name'):
         value = text(descriptor, 'LIBRARY_' + name.upper())
         if value:
             result['library_' + name] = value

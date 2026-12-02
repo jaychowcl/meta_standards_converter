@@ -323,7 +323,11 @@ def overlay_miniml_semantics(package: dict, core_rows: list) -> list:
         if isinstance(comment, dict) and comment.get("name"):
             comment_values.setdefault(comment['name'], []).append(comment.get("value", ""))
     for name, values in comment_values.items():
-        _replace_row(rows, f"Comment[{name}]", values)
+        label = f"Comment[{name}]"
+        if name.casefold() == 'aeexperimenttype' and not any(str(v or '').strip() for v in values):
+            if any(r and _normalized(r[0]) == _normalized(label) and any(r[1:]) for r in rows):
+                continue
+        _replace_row(rows, label, values)
     if package.get('source', {}).get('format') in {'ENA', 'SRA'}:
         files = [v for v in series.get('supplementary_data', []) if v.get('value')]
         if files:

@@ -127,6 +127,7 @@ class TestINSDCWebfetcher(unittest.TestCase):
       <DESIGN>
         <LIBRARY_DESCRIPTOR>
           <LIBRARY_LAYOUT><PAIRED /></LIBRARY_LAYOUT>
+          <LIBRARY_NAME>example_mRNAs</LIBRARY_NAME>
           <LIBRARY_SELECTION>cDNA</LIBRARY_SELECTION>
           <LIBRARY_SOURCE>TRANSCRIPTOMIC</LIBRARY_SOURCE>
           <LIBRARY_STRATEGY>RNA-Seq</LIBRARY_STRATEGY>
@@ -174,6 +175,7 @@ class TestINSDCWebfetcher(unittest.TestCase):
                 "sample": "SRS1",
                 "biosample": "SAMN1",
                 "geo_sample": "GSM1",
+                "library_name": "example_mRNAs",
                 "library_layout": "PAIRED",
                 "library_selection": "cDNA",
                 "library_source": "TRANSCRIPTOMIC",

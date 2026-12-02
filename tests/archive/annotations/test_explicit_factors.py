@@ -203,8 +203,7 @@ def test_downstream_factors_do_not_flatten_and_source_occurrences_survive():
 
 
 @pytest.mark.parametrize('label', ['Experimental Design', 'Experimental Factor'])
-@pytest.mark.parametrize('qualified_first', [True, pytest.param(False, marks=pytest.mark.xfail(strict=True,
-    raises=AssertionError, reason='The IDF keeps only the first same-name declaration'))])
+@pytest.mark.parametrize('qualified_first', [True, False])
 def test_compatible_declaration_supplies_its_ontology(label, qualified_first):
     from tests.support.conversion import package
 
@@ -216,3 +215,43 @@ def test_compatible_declaration_supplies_its_ontology(label, qualified_first):
     data['series']['variable'] = [{'name': 'dose', 'type': t} for t in declarations]
     rows = {row[0]: row[1:] for row in render(data)}
     assert rows[label + ' Term Accession Number'][0] == 'EFO:0000428'
+
+
+def test_conflicting_same_name_declarations_are_reported_without_combining_vocabularies():
+    from meta_standards_converter.metadata.curation import assess_curation
+    from tests.support.conversion import package
+
+    data = package()
+    bare = {'value': 'dose'}
+    declarations = [bare, dict(bare, term_source_ref='EFO', term_accession_number='EFO:1'),
+                    dict(bare, term_source_ref='OBI', term_accession_number='OBI:2')]
+    data['series']['type'] = declarations
+    data['series']['variable'] = [{'name': 'dose', 'type': t} for t in declarations]
+    rows = {r[0]: r[1:] for r in render(data)}
+    for label in ('Experimental Design', 'Experimental Factor'):
+        assert not any(rows[label + ' Term Accession Number'])
+    issues = assess_curation(data, dataset_id='example')
+    assert {d.location for d in issues if d.curation and d.curation.reason == 'conflicting_declarations'} == {
+        '/series/type/0', '/series/variable/0'}
+
+
+@pytest.mark.parametrize('annotations,expected', [
+    ([{'term_source_ref': 'EFO'}, {'term_accession_number': 'OBI:2'}], (None, None)),
+    ([{'term_source_ref': 'EFO'}, {'term_source_ref': 'EFO', 'term_accession_number': 'EFO:1'}], ('EFO', 'EFO:1'))])
+def test_only_one_compatible_occurrence_can_supply_an_idf_term(annotations, expected):
+    from tests.support.conversion import package
+    data = package()
+    data['series']['type'] = [{'value': 'dose'}, *(dict(value='dose', **entry) for entry in annotations)]
+    rows = {r[0]: r[1:] for r in render(data)}
+    assert tuple(rows['Experimental Design ' + key][0] or None for key in ('Term Source REF', 'Term Accession Number')) == expected
+
+
+def test_factor_with_different_type_cannot_supply_the_first_type_accession():
+    from tests.support.conversion import package
+    data = package()
+    data['series']['variable'] = [{'name': 'dose', 'type': {'value': 'quantity'}},
+                                  {'name': 'Dose', 'type': {'value': 'age', 'term_source_ref': 'EFO',
+                                                           'term_accession_number': 'EFO:1'}}]
+    rows = {r[0]: r[1:] for r in render(data)}
+    assert rows['Experimental Factor Type'] == ['quantity']
+    assert not any(rows['Experimental Factor Term Accession Number'])

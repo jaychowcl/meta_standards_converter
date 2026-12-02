@@ -547,7 +547,7 @@ class Projection:
     def _library_xml(self, tag, attrs, text, runs, acc):
         """Match library layout, design and protocol to this experiment."""
         mapped_text = drop = False
-        lib={'LIBRARY_STRATEGY':'library_strategy','LIBRARY_SOURCE':'library_source','LIBRARY_SELECTION':'library_selection','INSTRUMENT_MODEL':'instrument_model'}
+        lib={'LIBRARY_NAME':'library_name','LIBRARY_STRATEGY':'library_strategy','LIBRARY_SOURCE':'library_source','LIBRARY_SELECTION':'library_selection','INSTRUMENT_MODEL':'instrument_model'}
         if tag in lib and runs and all(r.get(lib[tag])==text for r in runs):mapped_text=True
         if tag in ('PAIRED','SINGLE') and runs and all(r.get('library_layout')==tag for r in runs):drop=not attrs
         if tag=='DESIGN_DESCRIPTION':

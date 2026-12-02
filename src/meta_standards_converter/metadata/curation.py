@@ -197,6 +197,16 @@ class _Assessment:
 
     def study(self):
         series, identity = self.series, self.dataset_id
+        from ..magetab.idf import _declarations
+        from ..magetab.experiment_type import _experiment_types
+        for owner, path in _experiment_types(self.data)[1]:
+            self.add('study.experiment_type', 'ambiguous_experiment_type', path, 'experiment', owner,
+                     message=f'The library evidence for {owner} does not identify one ArrayExpress experiment type.',
+                     action='Check the library strategy and RNA class before supplying the experiment type.')
+        for path, name in _declarations(self.data)[2]:
+            self.add('study.ontology_term', 'conflicting_declarations', path, 'study', identity,
+                     message=f'The declarations for {name} give different types or ontology identifiers.',
+                     action='Check the original declarations and select the intended ontology term.')
         for field, keys in (
             ('title', ('title',)), ('description', ('summary', 'description')),
             ('overall_design', ('overall_design',)), ('experimental_type', ('type',))):

@@ -140,7 +140,7 @@ def _indexed_entities(records, entities):
                 sample = row.get('sample_accession') or row.get('secondary_sample_accession')
                 if sample:
                     ET.SubElement(design, 'SAMPLE_DESCRIPTOR', accession=sample)
-                for field in ('library_strategy', 'library_source', 'library_selection'):
+                for field in ('library_strategy', 'library_source', 'library_selection', 'library_name'):
                     put(design, 'LIBRARY_DESCRIPTOR/' + field.upper(), row.get(field))
                 layout = row.get('library_layout')
                 if layout in ('SINGLE', 'PAIRED'):
