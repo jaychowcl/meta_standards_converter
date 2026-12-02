@@ -11,6 +11,31 @@ from copy import deepcopy
 import re
 
 
+def project_channel_terms(data):
+    """Complete a saved material's ontology terms from its explicitly bound channel."""
+    from .archive_enrichment import complete_characteristic_groups
+    evidence = {}
+    for sample in data.get('sample', []):
+        channels = sample.get('channel', [])
+        if len(channels) == 1:
+            values = channels[0].get('characteristics', [])
+            names = {v['name'] for v in values if v.get('term_source_ref') or v.get('term_accession_number')}
+            if names:
+                evidence[sample['iid']] = (names, values)
+    for path in data.get('series', {}).get('assay_paths', []):
+        materials = [s for s in path['steps'] if s['kind'] in {'source', 'sample'} and s.get('characteristics')]
+        if len(materials) != 1:
+            continue
+        node = materials[0]
+        source = evidence.get(node.get('sample_ref'))
+        if source:
+            names, values = source
+            selected = node['characteristics']
+            if any(v['name'] in names and not (v.get('term_source_ref') and v.get('term_accession_number'))
+                   for v in selected):
+                node['characteristics'] = complete_characteristic_groups(selected, values, terms_only=True)
+
+
 def organism_annotations(organism, warnings):
     """Preserve occurrence-local qualifiers and an explicit conflicting taxid."""
     record = {'name': 'organism', **{k: deepcopy(v) for k, v in organism.items()

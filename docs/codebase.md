@@ -7576,6 +7576,12 @@ has its own qualifier and NCBITaxon declaration. Conflicting authored identifier
 remain visible and produce preparation warnings. Multichannel native ownership
 is not guessed. Original sample fields, protocols and source text survive.
 
+When exporting saved ENA, SRA or GEO packages, `project_channel_terms` can
+complete an existing characteristic from its single bound sample channel.
+The exporter requires one annotated material on that path and a uniquely
+matched value. This recovers the BioSamples PATO terms in older ERP000263
+packages while preserving separate `Sex` and `sex` fields.
+
 [metadata/protocol_types.py](../src/meta_standards_converter/metadata/protocol_types.py)
 provides one exact normalized family classifier for AE parsing and preparation.
 `feature_extraction` is computational processing; unknown types remain in the

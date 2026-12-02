@@ -92,6 +92,9 @@ class AEConstructor:
             normalize_administration(data)
             from ..miniml.archive_factors import restore_native_factors
             restore_native_factors(data)
+            if data.get('source', {}).get('format') in {'ENA', 'SRA', 'GEO'}:
+                from ..metadata.source_fidelity import project_channel_terms
+                project_channel_terms(data)
             from ..miniml.archive_entities import local_platforms, coalesce_organizations, repository_databases
             if data.get("source", {}).get("format") in {"ENA", "SRA"}:
                 from ..miniml.archive_entities import declare_ontologies

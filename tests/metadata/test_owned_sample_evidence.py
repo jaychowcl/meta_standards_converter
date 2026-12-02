@@ -40,6 +40,47 @@ def study():
                           for s in samples]}}
 
 
+@pytest.mark.parametrize('view', ['detailed', 'curator'])
+def test_saved_workflow_restores_only_the_bound_samples_sex_term(view):
+    from meta_standards_converter.magetab.constructor import AEConstructor
+    data = study()
+    data['source']['format'] = 'ENA'
+    selected = {'name': 'Sex', 'value': 'male'}
+    separate = {'name': 'sex', 'value': 'male'}
+    evidence = dict(selected, value='Male', term_source_ref='PATO', term_accession_number='PATO:0000384')
+    data['sample'][0]['channel'][0]['characteristics'] = [evidence, separate, selected]
+    for path in data['series']['assay_paths']:
+        path['steps'][0]['characteristics'] = [deepcopy(selected), deepcopy(separate)]
+    original = deepcopy(data)
+    table = next(r[1] for r in AEConstructor().miniml2magetab(data, magetab_view=view) if r[0] == 'SDRF File')
+    col = table[0].index('Characteristics[Sex]')
+    assert table[0][col:col + 4] == ['Characteristics[Sex]', 'Term Source REF', 'Term Accession Number',
+                                      'Characteristics[sex]']
+    by_owner = {row[0]: row[col:col + 4] for row in table[1:]}
+    assert by_owner == {'A': ['male', 'PATO', 'PATO:0000384', 'male'], 'B': ['male', '', '', 'male']}
+    assert data == original
+
+
+@pytest.mark.parametrize('ambiguous', ['channels', 'materials', 'unbound'])
+def test_saved_channel_terms_require_one_bound_material_and_channel(ambiguous):
+    from meta_standards_converter.metadata.source_fidelity import project_channel_terms
+    data = study()
+    sample = data['sample'][0]
+    sample['channel'][0]['characteristics'] = [
+        {'name': 'tissue', 'value': 'liver', 'term_source_ref': 'UBERON', 'term_accession_number': 'UBERON:0002107'}]
+    steps = data['series']['assay_paths'][0]['steps']
+    steps[0]['characteristics'] = [{'name': 'tissue', 'value': 'liver'}]
+    if ambiguous == 'channels':
+        sample['channel'].append(deepcopy(sample['channel'][0]))
+    elif ambiguous == 'materials':
+        steps.insert(1, dict(deepcopy(steps[0]), kind='sample'))
+    else:
+        del steps[0]['sample_ref']
+    original = deepcopy(data)
+    project_channel_terms(data)
+    assert data == original
+
+
 def test_material_and_anatomy_have_independent_evidence():
     data = study()
     row = MINiMLMetadataService().sample_metadata(data["sample"][0], data)

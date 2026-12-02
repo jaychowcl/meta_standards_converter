@@ -81,7 +81,7 @@ def entity_ids(entity, *, sample=False):
     return result
 
 
-def complete_characteristic_groups(preferred, fallback, *, issues=None, path=''):
+def complete_characteristic_groups(preferred, fallback, *, issues=None, path='', terms_only=False):
     """Complete qualifiers for a uniquely matched value within one bound owner."""
     from copy import deepcopy
     result = deepcopy(preferred)
@@ -131,6 +131,8 @@ def complete_characteristic_groups(preferred, fallback, *, issues=None, path='')
         old = {k:v for k,v in candidates[0].items() if k in term_keys | {'unit'}}
         if compatible(group, old):
             complete(group, old)
+            if terms_only:
+                group.pop('unit', None)
             value.update(group)
         elif issues is not None:
             issues.append(f'{path}/characteristics/{name}: conflicting qualifiers for {value["value"]}')
