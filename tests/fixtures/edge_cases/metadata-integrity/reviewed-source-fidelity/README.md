@@ -23,3 +23,5 @@ IDF/SDRF equality remain tested; no comparison normalization hides the repair.
 The seven original MSC-LIVE expected failures now pass as ordinary regressions.
 URI-form NCBITaxon identifiers equivalent to a numeric taxid retain their authored
 spelling and do not become a conflict or additional organism occurrence.
+
+The linked SRA experiment `SRX32831930` supplies the library name `GSM9651991` in its archived XML. The reviewed GEO JSON includes that value on the matching run.

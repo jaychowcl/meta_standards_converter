@@ -258,6 +258,7 @@
             "sample": "SRS28687296",
             "biosample": "SAMN57140712",
             "geo_sample": "GSM9651991",
+            "library_name": "GSM9651991",
             "library_layout": "PAIRED",
             "library_selection": "cDNA",
             "library_source": "TRANSCRIPTOMIC",

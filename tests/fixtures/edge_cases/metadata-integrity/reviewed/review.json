@@ -48,8 +48,8 @@
       "original": "tests/fixtures/sra_publication_concurrency.json",
       "original_sha256": "ac746ac46b9f929dbf6f3c15f18b748a544b1fd2292a838d23ab4ffa6ea1571c",
       "derivative": "sra_publication_concurrency.json",
-      "sha256": "71f8d10e3c99c2af11a84c5c7911f8e359581a1bf1ff2346084748bc1706d1f9",
-      "reason": "One blank protocol reference and two applications consistently renamed after redundant graph construction was removed."
+      "sha256": "61fda8cd20f9ce4362c4e020fcea63ff5779ef8eca7423428e211620a7d42942",
+      "reason": "One blank protocol reference and two applications were renamed. The matching run now carries the experiment library name."
     }
   ],
   "review_requirement": "Reviewed against frozen GEO/SRA source fields and pre-repair regressions; protocol-key changes affect one definition and its two applications only. Historical goldens remain regression evidence, not independent scientific truth.",
@@ -58,6 +58,7 @@
     "GSE328265 Original SRA BAM filename/checksum copied from SRAFile supertype=Original; older JSON lacks these and does not gain them",
     "Unknown H5 and TAR links retained at sample/study scope",
     "GSM9254695 growth before treatment",
-    "SRP250911 blank protocol identity consistently renamed"
+    "SRP250911 blank protocol identity consistently renamed",
+    "SRX7812918 library name PC_50 moved from the experiment descriptor residual to its run."
   ]
 }

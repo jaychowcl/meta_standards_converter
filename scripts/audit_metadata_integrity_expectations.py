@@ -67,7 +67,21 @@ def generate(destination):
         for row in value['magetab'][40][1][1:]:
             assert row[14] == 'P-SRP250911-2'
             row[14] = 'P-SRP250911-1'
-        save(Path(original.name), value, original, 'One blank protocol reference and two applications consistently renamed after redundant graph construction was removed.')
+        # Move the independently recorded library name onto its experiment's run.
+        from tests.support.archive import fixture_records
+        package = value['json']
+        run, = package['sample'][0]['sra_run']
+        experiment, = (e for root in fixture_records('sra').xml for e in root.iter('EXPERIMENT')
+                       if e.get('accession') == run['experiment'])
+        name = experiment.findtext('DESIGN/LIBRARY_DESCRIPTOR/LIBRARY_NAME')
+        assert name
+        residual, = (r['metadata'] for r in package['extensions']['insdc']['records']
+                     if r.get('kind') == 'EXPERIMENT' and r.get('accession') == run['experiment'])
+        residual['children'].remove({'tag': 'DESIGN', 'children': [{'tag': 'LIBRARY_DESCRIPTOR',
+                                     'children': [{'tag': 'LIBRARY_NAME', 'text': name}]}]})
+        package['sample'][0]['sra_run'][0] = {'library_name': name, **run}
+        save(Path(original.name), value, original,
+             'One blank protocol reference and two applications were renamed. The matching run now carries the experiment library name.')
     manifest = {'production_revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
                 'historical_fixtures_unchanged': True, 'files': records,
                 'review_requirement': 'Generated GSE328265 candidates require source/field review and independent regressions before acceptance.'}
