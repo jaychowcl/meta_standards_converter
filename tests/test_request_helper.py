@@ -565,3 +565,24 @@ class TestRateLimitedRequester(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_waiting_start_observes_cooldown_from_another_caller(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    gate = HostRequestGate(directory=tmp_path)
+    sleeping, released = Event(), Event()
+    def sleep(delay):
+        sleeping.set()
+        assert released.wait(timeout=2), 'cooldown writer was blocked by the sleeper'
+    gate.wait('provider.example',min_interval_seconds=0.25)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        waiter=pool.submit(gate.wait,'provider.example',min_interval_seconds=0.25,max_wait_seconds=1,sleep=sleep)
+        assert sleeping.wait(timeout=2)
+        writer=pool.submit(gate.defer,'provider.example',delay_seconds=30)
+        try:
+            writer.result(timeout=1)
+        finally:
+            released.set()
+        with unittest.TestCase().assertRaises(HostRequestCooldownDeferred):
+            waiter.result(timeout=2)

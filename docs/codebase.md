@@ -2394,6 +2394,18 @@ The helper refuses non-rootless daemons. Compose drops all capabilities, enables
 <a id="request-helper"></a>
 ## Service-aware request policy
 
+ThematicAtlases and MSC use `provider_request_policy` to identify shared
+E-utilities aliases and distinct ENA, BioStudies and BioSamples service paths.
+Their common `HostRequestGate` persists request starts and cooldowns across
+processes. A waiting caller releases the file lock during sleep and checks for
+a newly recorded cooldown before taking a slot. A final HTTP 429 also publishes
+its retry delay. Both clients share a per-host in-flight allowance inside one
+process. `SCIENTIFIC_PROVIDER_SHARED_LIMITS=atlas` applies the collection's
+conservative spacing to conversions and retries, including requests with a
+transmitted NCBI key. Standalone E-utilities defaults remain 2 anonymous and
+8 keyed starts per second.
+
+
 Source fetchers own provider-specific operations; `RateLimitedRequester` owns
 bounded attempts, timing and redacted metrics. `HostRequestGate` shares start
 times and cooldowns across processes using a locked, owner-only per-user runtime

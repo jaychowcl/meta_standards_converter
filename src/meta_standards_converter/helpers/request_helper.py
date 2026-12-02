@@ -170,21 +170,25 @@ class HostRequestGate:
             if max_wait_seconds is None
             else self._nonnegative_seconds(max_wait_seconds, name="maximum gate wait")
         )
-        with self._locked_state(normalized_key) as (handle, state):
-            now = float(clock())
-            next_allowed = max(
-                float(state.get("next_start_at") or 0),
-                float(state.get("cooldown_until") or 0),
-            )
-            delay = max(0.0, next_allowed - now)
-            if maximum_wait is not None and delay > maximum_wait:
-                raise HostRequestCooldownDeferred(normalized_key, next_allowed)
-            if delay:
-                sleep(delay)
-            granted_at = float(clock())
-            state["next_start_at"] = granted_at + interval
-            self._write_state(handle, state)
-            return delay
+        waited = 0.0
+        earliest = float(clock())
+        while True:
+            with self._locked_state(normalized_key) as (handle, state):
+                now = max(earliest, float(clock()))
+                next_allowed = max(float(state.get("next_start_at") or 0),
+                                   float(state.get("cooldown_until") or 0))
+                delay = max(0.0, next_allowed - now)
+                if maximum_wait is not None and waited + delay > maximum_wait:
+                    raise HostRequestCooldownDeferred(normalized_key, next_allowed)
+                if not delay:
+                    state["next_start_at"] = now + interval
+                    self._write_state(handle, state)
+                    return waited
+            # Other callers can record Retry-After while we wait. Recheck all clocks
+            # under the file lock before granting this start.
+            sleep(delay)
+            waited += delay
+            earliest = next_allowed
 
     def defer(
         self,
@@ -493,6 +497,40 @@ DEFAULT_REQUEST_SETTINGS = {
 }
 
 
+def provider_request_policy(url: str, params: Any = None) -> tuple[str, float]:
+    """Classify by URL, not the source that happened to create this client."""
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    key, interval = host, 1.0
+    if host == "www.ebi.ac.uk":
+        for path, delay in (("ena", 0.1), ("biosamples", 1.0), ("biostudies", 1.0)):
+            if parsed.path == "/" + path or parsed.path.startswith("/" + path + "/"):
+                key, interval = host + "/" + path, delay
+                break
+    elif host in {"eutils.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov"} and parsed.path.startswith("/entrez/eutils/"):
+        key, interval = "eutils.ncbi.nlm.nih.gov", 0.5
+        # Match Requests' actual query encoding, including URL parameters,
+        # tuple sequences and encoded strings. Environment presence alone
+        # does not grant the keyed rate; the key must be sent to E-utilities.
+        prepared = requests.PreparedRequest()
+        prepared.prepare_url(url, params)
+        if any(name == "api_key" and value.strip()
+               for name, value in parse_qsl(urlsplit(prepared.url).query)):
+            interval = 0.125
+    return key, interval
+
+
+def shared_start_interval(key: str, interval: float, *, url: str = "") -> float:
+    """Apply the combined deployment's stricter spacing to every participating client."""
+    if os.environ.get("SCIENTIFIC_PROVIDER_SHARED_LIMITS") == "atlas":
+        floors = {"eutils.ncbi.nlm.nih.gov": 0.5, "www.ebi.ac.uk/ena": 0.5,
+                  "www.ebi.ac.uk/biostudies": 1.0, "www.ebi.ac.uk/biosamples": 1.0}
+        if key == "eutils.ncbi.nlm.nih.gov" and urlsplit(url).hostname == "www.ncbi.nlm.nih.gov":
+            return max(interval, 1.0)
+        return max(interval, floors.get(key, 0.0))
+    return interval
+
+
 class RateLimitedRequester:
     """Apply shared service pacing and process in-flight limits per HTTP host."""
 
@@ -561,28 +599,10 @@ class RateLimitedRequester:
                 response.close()
 
     def _request_policy(self, url: str, params: Any) -> tuple[str, float]:
-        """Classify by URL, not the source that happened to create this client."""
-        parsed = urlsplit(url)
-        host = (parsed.hostname or "").lower().rstrip(".")
-        key, interval = host, 1.0
-        if host == "www.ebi.ac.uk":
-            for path, delay in (("ena", 0.1), ("biosamples", 1.0), ("biostudies", 1.0)):
-                if parsed.path == "/" + path or parsed.path.startswith("/" + path + "/"):
-                    key, interval = host + "/" + path, delay
-                    break
-        elif host in {"eutils.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov"} and parsed.path.startswith("/entrez/eutils/"):
-            key, interval = "eutils.ncbi.nlm.nih.gov", 0.5
-            # Match Requests' actual query encoding, including URL parameters,
-            # tuple sequences and encoded strings. Environment presence alone
-            # does not grant the keyed rate; the key must be sent to E-utilities.
-            prepared = requests.PreparedRequest()
-            prepared.prepare_url(url, params)
-            if any(name == "api_key" and value.strip()
-                   for name, value in parse_qsl(urlsplit(prepared.url).query)):
-                interval = 0.125
+        key, interval = provider_request_policy(url, params)
         if self.settings.request_delay is not None:
             interval = self.settings.request_delay
-        return key, interval
+        return key, shared_start_interval(key, interval, url=url)
 
     def _request(self, url, **kwargs):
         from ..metadata.retrieval_budget import _active, _check_cancelled
@@ -598,7 +618,7 @@ class RateLimitedRequester:
             if budget: budget.check(request=True)
             host = (urlsplit(url).hostname or "").lower()
             gate_key, interval = self._request_policy(url, kwargs.get("params"))
-            state = self._acquire_host_slot(host)
+            state = self.acquire_host_slot(gate_key.split("/")[0], self.settings.max_in_flight)
             started = self._clock()
             logger.debug(
                 "HTTP request service=%s host=%s attempt=%s timeout=%s",
@@ -634,6 +654,9 @@ class RateLimitedRequester:
                     request_started = time.monotonic()
                     response = self._get(url, **effective)
                     response._msc_request_started_at = request_started
+                    if response.status_code == 429 or response.status_code in self.settings.retry_statuses:
+                        delay = self._retry_delay(response=response, attempt=attempt)
+                        self._host_gate.defer(gate_key, delay_seconds=delay, clock=self._wall_clock)
                     if response_check is not None:
                         try:
                             response_check(response)
@@ -648,7 +671,7 @@ class RateLimitedRequester:
                         response._msc_consumed = consumer(response)
                         response._msc_body_consumed = True
                 finally:
-                    self._release_host_slot(state)
+                    self.release_host_slot(state)
             except (
                 requests.exceptions.ConnectionError,
                 requests.exceptions.Timeout,
@@ -710,12 +733,6 @@ class RateLimitedRequester:
                 )
                 return response
 
-            delay = self._retry_delay(response=response, attempt=attempt)
-            self._host_gate.defer(
-                gate_key,
-                delay_seconds=delay,
-                clock=self._wall_clock,
-            )
             # Even when this caller has exhausted retries, other callers must
             # observe the provider's cooldown before starting their next request.
             if attempt >= self.settings.max_retries:
@@ -774,11 +791,12 @@ class RateLimitedRequester:
             delay -= step
         _check_cancelled()
 
-    def _acquire_host_slot(self, host: str) -> dict[str, Any]:
-        state = self._state_for_host(host)
+    @classmethod
+    def acquire_host_slot(cls, host: str, maximum: int) -> dict[str, Any]:
+        state = cls._state_for_host(host, maximum)
         with state["condition"]:
             state["max_in_flight"] = min(
-                state["max_in_flight"], self.settings.max_in_flight
+                state["max_in_flight"], maximum
             )
             while state["in_flight"] >= state["max_in_flight"]:
                 from ..metadata.retrieval_budget import _active, _cancelled, _check_cancelled
@@ -792,7 +810,7 @@ class RateLimitedRequester:
         return state
 
     @staticmethod
-    def _release_host_slot(state: dict[str, Any]) -> None:
+    def release_host_slot(state: dict[str, Any]) -> None:
         with state["condition"]:
             state["in_flight"] -= 1
             state["condition"].notify()
@@ -816,17 +834,18 @@ class RateLimitedRequester:
             raise ValueError("random_value must return a number between zero and one")
         return ceiling * jitter
 
-    def _state_for_host(self, host: str) -> dict[str, Any]:
-        with self._state_lock:
-            state = self._host_state.get(host)
+    @classmethod
+    def _state_for_host(cls, host: str, maximum: int) -> dict[str, Any]:
+        with cls._state_lock:
+            state = cls._host_state.get(host)
             if state is None:
                 state = {
                     "condition": threading.Condition(),
                     "last_request_at": None,
                     "in_flight": 0,
-                    "max_in_flight": self.settings.max_in_flight,
+                    "max_in_flight": maximum,
                 }
-                self._host_state[host] = state
+                cls._host_state[host] = state
             return state
 
     @classmethod
