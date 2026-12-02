@@ -71,6 +71,10 @@ class PubmedWebFetcher:
 
     def pubmed_summary(self, pubmed_id: str) -> tuple:
         root = self.fetch_pubmed_summary(pubmed_id=pubmed_id)
+        records = [doc for doc in root.iter('DocSum') if doc.findtext('Id') == str(pubmed_id)]
+        if len(records) != 1:
+            raise ValueError('PubMed did not return one summary for the requested PMID.')
+        root = records[0]
 
         doi = root.findtext(".//Item[@Name='DOI']")
         author_string = ", ".join(

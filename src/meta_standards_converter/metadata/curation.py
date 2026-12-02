@@ -154,6 +154,8 @@ class _Assessment:
 
     def publications(self, entity, path, kind, identity, *, required=False):
         from ..miniml.citations import select_citations
+        from ..miniml.publication_identifiers import _reviewed_doi
+        from ..sources.archive_publications import citation_identifier
 
         citations = select_citations(entity)
         if required and not any(c.owner is None for c in citations):
@@ -192,6 +194,19 @@ class _Assessment:
             for field, key in (('title', 'title'), ('authors', 'author_list'), ('doi', 'doi'), ('status', 'status')):
                 self.check(pub.get(key), 'publication.' + field, location + ('/' + key if supplied else ''),
                            'publication', pub_identity, **context)
+            deposited = pub.get('doi')
+            if deposited and not citation_identifier('doi', deposited).get('doi'):
+                review = {'deposited_doi': deposited}
+                pmid = ids.get('pubmed_id')
+                if pmid:
+                    review['pubmed_id'] = pmid
+                message = f'The deposited DOI "{deposited}" is not a valid DOI.'
+                if candidate := _reviewed_doi(pub):
+                    review.update(suggested_doi=candidate, provider='PubMed')
+                    message += f' PubMed lists {candidate} for PMID {pmid}.'
+                self.add('publication.doi', 'invalid_doi', location + ('/doi' if supplied else ''),
+                         'publication', pub_identity, message=message, review=review,
+                         action='Check the paper before correcting the deposited DOI.')
             if supplied:
                 self.companions(pub, location, 'publication', pub_identity)
 

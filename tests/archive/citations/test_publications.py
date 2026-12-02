@@ -34,7 +34,7 @@ def test_native_hydration_fills_only_missing_fields_without_sequencing_changes()
     original=package();client=PubMed();service=MINiMLEnricher(pubmed_fetcher=client,insdc_fetcher=NoRuns())
     data=service.enrich(original).to_mapping();pubs=data['series']['pubmed_publication']
     assert client.calls==['123','456']
-    assert pubs[0]['title']=='Native title' and pubs[0]['doi']=='10.1/fetched'
+    assert pubs[0]['title']=='Native title' and pubs[0]['doi']=='10.1000/fetched-123'
     assert pubs[0]['status_term_accession_number']=='EFO_0001796'
     assert pubs[1]['status']=='preprint' and pubs[1]['status_term_accession_number']=='EFO_0010558'
     assert data['sample']==original.to_mapping()['sample']
@@ -111,5 +111,5 @@ def test_json2ae_native_publications_and_no_enrich_are_separate(tmp_path):
     assert client.calls==[] and path.read_bytes()==original
     rows=converted(Converter(services={'enricher': service, 'magetab_exporter': MAGETabExporter(AEConstructor())}), str(path), out_type='magetab', preparation=PreparationPolicy(enrichment='standard', expand_studies=False, linked_metadata=False, peer_provider=False))[0]
     assert client.calls==['123','456'] and path.read_bytes()==original
-    assert next(r for r in rows if r[0]=='Publication DOI')[1:]==['10.1/fetched','10.1/fetched']
+    assert next(r for r in rows if r[0]=='Publication DOI')[1:]==['10.1000/fetched-123','10.1000/fetched-456']
     assert next(r for r in rows if r[0]=='Publication Title')[1:]==['Native title','Second title']

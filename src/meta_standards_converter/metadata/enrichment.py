@@ -154,7 +154,7 @@ class MINiMLEnricher:
         if not isinstance(series, dict):
             return data
 
-        from ..miniml.publication_identifiers import valid_pubmed_ids
+        from ..miniml.publication_identifiers import valid_pubmed_ids, _reviewed_doi
         from ..sources.archive_publications import citation_identifier
         for publication in series.get('pubmed_publication', []):
             if valid_pubmed_ids([publication.get('pubmed_id')]):
@@ -195,10 +195,17 @@ class MINiMLEnricher:
                 if not existing:
                     existing = [{'pubmed_id': pmid}]
                     publications.extend(existing)
-                if all(all(p.get(k) for k in (*fields, *status_fields)) for p in existing):
+                if all(all(p.get(k) for k in (*fields, *status_fields))
+                       and (citation_identifier('doi', p['doi']).get('doi') or _reviewed_doi(p)) for p in existing):
                     continue
                 fetched = self._pubmed_publication(pubmed_id=pmid, session=session)
                 for publication in existing:
+                    deposited = publication.get('doi')
+                    if deposited and not citation_identifier('doi', deposited).get('doi'):
+                        candidate = citation_identifier('doi', fetched.get('doi')).get('doi')
+                        if candidate:
+                            publication['msc_doi_review'] = {'deposited_doi': deposited, 'pubmed_id': str(pmid),
+                                                             'suggested_doi': candidate, 'provider': 'PubMed'}
                     for field in fields:
                         if not publication.get(field) and fetched.get(field):
                             publication[field] = fetched[field]

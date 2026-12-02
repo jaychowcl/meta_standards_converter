@@ -189,7 +189,8 @@ class _Groups:
             condition = {'missing': 'missing', 'reported_unknown': 'reported as unknown',
                          'lookup_no_match': 'not resolved by lookup',
                          'lookup_incomplete': 'incomplete in the lookup response',
-                         'ambiguous_experiment_type': 'needs review', 'conflicting_declarations': 'has conflicting declarations'}.get(reason, reason.replace('_', ' '))
+                         'invalid_doi': 'needs review', 'ambiguous_experiment_type': 'needs review',
+                         'conflicting_declarations': 'has conflicting declarations'}.get(reason, reason.replace('_', ' '))
             if reason == 'probable_duplicate':
                 description = f"{len(values)} possible duplicate contact pair{'s' if len(values) != 1 else ''}"
             else:
@@ -197,7 +198,7 @@ class _Groups:
             if not self.verbose:
                 examples = list(dict.fromkeys(d['curation']['entity_id'] for d in values))[:3]
                 evidence = []
-                if reason in {'publication_conflict', 'publication_unrepresented', 'probable_duplicate', 'supplied_evidence_requires_review'}:
+                if reason in {'publication_conflict', 'publication_unrepresented', 'invalid_doi', 'probable_duplicate', 'supplied_evidence_requires_review'}:
                     evidence = list(dict.fromkeys(d['message'] for d in values))[:3]
                 statuses = sorted({d['curation']['lookup_status'] for d in values if d['curation'].get('lookup_status')})
                 if statuses:
@@ -212,7 +213,7 @@ class _Groups:
                 yield '    Lookup: ' + '; '.join(f'{provider} {status}'.strip().replace('_', ' ')
                                                 for provider, status in lookup_states) + '.'
             chosen = values if self.detailed else values[:3]
-            if reason in {'publication_conflict', 'publication_unrepresented', 'probable_duplicate', 'supplied_evidence_requires_review'}:
+            if reason in {'publication_conflict', 'publication_unrepresented', 'invalid_doi', 'probable_duplicate', 'supplied_evidence_requires_review'}:
                 for finding in chosen:
                     yield f"    {finding['message']}"
                     for group in finding['curation'].get('review', {}).get('contributor_groups', ()):

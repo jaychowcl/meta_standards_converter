@@ -91,7 +91,7 @@ class PubMed:
     def pubmed_summary(self, pubmed_id):
         self.calls.append(pubmed_id)
         if self.fail: raise requests.ConnectionError('unavailable')
-        return ('10.1/fetched','Fetched authors','Fetched title','published','EFO','EFO_0001796')
+        return (f'10.1000/fetched-{pubmed_id}','Fetched authors','Fetched title','published','EFO','EFO_0001796')
 
 
 class NoRuns:

@@ -30,6 +30,69 @@ def convert_saved(data, tmp_path):
     return item, {r[0]: r[1:] for r in item.payload[0]}
 
 
+def test_malformed_deposited_doi_keeps_its_value_and_scoped_pubmed_evidence(tmp_path):
+    from unittest.mock import Mock
+    from meta_standards_converter.metadata.enrichment import MINiMLEnricher
+    from meta_standards_converter.miniml import MINiMLCodec
+
+    pmid, literal, alternative = '29925636', 'UNKNOWN_1625850_E-MTAB-6483', '10.1126/scitranslmed.aao2565'
+    data = package()
+    data['series']['pubmed_publication'] = [dict(PAPER, pubmed_id=pmid, doi=literal,
+        status='published', status_term_source_ref='EFO', status_term_accession_number='EFO_0001796')]
+    def findings(data):
+        item, rows = convert_saved(data, tmp_path)
+        assert rows['Publication DOI'] == [literal]
+        issue, = [d for d in item.diagnostics if d.code == 'curation_invalid_doi']
+        assert issue.location == '/series/pubmed_publication/0/doi' and literal in issue.message
+        return issue.curation.review
+    assert 'suggested_doi' not in findings(data)
+    fetcher = Mock()
+    fetcher.pubmed_summary.return_value = (alternative, 'Authors', 'Title', 'published', None, None)
+    enriched = MINiMLEnricher(pubmed_fetcher=fetcher).enrich_selected(
+        MINiMLCodec().decode(data).package, publications=True, run_metadata=False).to_mapping()
+    fetcher.pubmed_summary.assert_called_once_with(pubmed_id=pmid)
+    review = findings(enriched)
+    assert review == {'deposited_doi': literal, 'pubmed_id': pmid, 'suggested_doi': alternative, 'provider': 'PubMed'}
+    MINiMLEnricher(pubmed_fetcher=fetcher).enrich_pubmed(deepcopy(enriched), fill_missing=True)
+    fetcher.pubmed_summary.assert_called_once_with(pubmed_id=pmid)
+    enriched['series']['pubmed_publication'][0]['pubmed_id'] = '123'
+    enriched['series']['pubmed_id'] = ['123']
+    assert 'suggested_doi' not in findings(enriched)
+
+
+def test_valid_doi_url_and_missing_doi_keep_their_existing_review_semantics(tmp_path):
+    data = package()
+    data['series']['pubmed_publication'] = [dict(PAPER, doi='https://doi.org/' + PAPER['doi']),
+                                             {'pubmed_id': '12345'}]
+    item, rows = convert_saved(data, tmp_path)
+    assert rows['Publication DOI'] == ['https://doi.org/' + PAPER['doi'], None]
+    assert not any(d.code == 'curation_invalid_doi' for d in item.diagnostics)
+    assert any(d.curation and d.curation.field == 'publication.doi' and d.curation.reason == 'missing'
+               for d in item.diagnostics)
+
+
+@pytest.mark.parametrize('kind', ['sample', 'experiment', 'run'])
+def test_pubmed_doi_review_follows_the_child_citation_owner(kind, tmp_path):
+    from unittest.mock import Mock
+    from meta_standards_converter.metadata.enrichment import MINiMLEnricher
+    from meta_standards_converter.miniml import MINiMLCodec
+    from tests.support.archive import package as native_package
+    data = native_package()
+    data['series']['pubmed_publication'] = [dict(PAPER)]
+    owner = {'sample': 'SRS1', 'experiment': 'SRX1', 'run': 'SRR1'}[kind]
+    data['sample'][0]['relation'] = [{'type': 'literature cross-reference', 'target': '123',
+        kind + '_ref': owner, 'publication': {'pubmed_id': '123', 'doi': 'deposited-placeholder'}}]
+    fetcher = Mock()
+    fetcher.pubmed_summary.return_value = ('10.1000/child', 'Authors', 'Title', 'published', None, None)
+    enriched = MINiMLEnricher(pubmed_fetcher=fetcher).enrich_selected(
+        MINiMLCodec().decode(data).package, publications=True, run_metadata=False)
+    item, rows = convert_saved(enriched.to_mapping(), tmp_path)
+    issue, = [d for d in item.diagnostics if d.code == 'curation_invalid_doi']
+    assert issue.location == '/sample/0/relation/0/publication/doi' and owner in issue.curation.entity_id
+    assert issue.curation.review['suggested_doi'] == '10.1000/child'
+    assert rows['Publication DOI'] == [PAPER['doi']]
+
+
 def test_study_literature_in_idf_without_manual_copy(tmp_path):
     data = package()
     relation = {'type': 'literature cross-reference', 'target': '37104526',

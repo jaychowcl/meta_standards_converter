@@ -53,10 +53,23 @@ class TestPubmedStatusHarmonizer(unittest.TestCase):
 
 
 class TestPubmedWebFetcher(unittest.TestCase):
+    def test_summary_requires_the_requested_publication_owner(self):
+        from xml.etree import ElementTree as ET
+        fetcher = PubmedWebFetcher(requester=Mock())
+        xml = '<DocSum><Id>2</Id><Item Name="DOI">10.1000/other</Item></DocSum>'
+        wanted = '<DocSum><Id>1</Id><Item Name="DOI">10.1000/one</Item></DocSum>'
+        fetcher.fetch_pubmed_summary = Mock(return_value=ET.fromstring('<eSummaryResult>' + xml + wanted + '</eSummaryResult>'))
+        self.assertEqual(fetcher.pubmed_summary('1')[0], '10.1000/one')
+        for invalid in (xml, wanted + wanted, wanted.replace('<Id>1</Id>', '')):
+            fetcher.fetch_pubmed_summary.return_value = ET.fromstring('<eSummaryResult>' + invalid + '</eSummaryResult>')
+            with self.assertRaises(ValueError):
+                fetcher.pubmed_summary('1')
+
     def test_pubmed_summary_parses_esummary_xml(self):
         xml = b"""<?xml version="1.0"?>
 <eSummaryResult>
   <DocSum>
+    <Id>12345</Id>
     <Item Name="DOI" Type="String">10.1000/example</Item>
     <Item Name="AuthorList" Type="List">
       <Item Name="Author" Type="String">Ada Lovelace</Item>
@@ -105,6 +118,7 @@ class TestPubmedWebFetcher(unittest.TestCase):
         xml = b"""<?xml version="1.0"?>
 <eSummaryResult>
   <DocSum>
+    <Id>12345</Id>
     <Item Name="Title" Type="String">Example paper</Item>
     <Item Name="PubStatus" Type="String">collection</Item>
   </DocSum>

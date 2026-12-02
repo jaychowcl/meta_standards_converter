@@ -8,6 +8,7 @@
 # =============================================================================
 """Local publication identifier cleanup; no lookup or citation reassignment."""
 from copy import deepcopy
+from collections.abc import Mapping
 from ..sources.archive_publications import citation_identifier
 
 
@@ -40,6 +41,15 @@ def valid_pubmed_ids(values):
         if pmid and pmid not in result:
             result.append(pmid)
     return result
+
+
+def _reviewed_doi(publication):
+    """Return a saved PubMed suggestion only for the literal and paper that were checked."""
+    proof = publication.get('msc_doi_review')
+    pmid = citation_identifier('pubmed', publication.get('pubmed_id')).get('pubmed_id')
+    if (isinstance(proof, Mapping) and pmid and proof.get('provider') == 'PubMed'
+            and proof.get('pubmed_id') == pmid and proof.get('deposited_doi') == publication.get('doi')):
+        return citation_identifier('doi', proof.get('suggested_doi')).get('doi')
 
 
 def clean_publication_identifiers(data):
