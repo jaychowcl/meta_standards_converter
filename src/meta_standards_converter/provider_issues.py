@@ -74,6 +74,26 @@ def snapshot():
     return dict(_issues.get() or {})
 
 
+def recovery_for_operation(issue):
+    """A partial operation can replay only a recorded, independently bound request."""
+    if not issue:
+        return {"eligible": False, "reason": "no_retryable_source_evidence"}
+    if isinstance(issue, ProviderIssue):
+        issue = issue.to_dict()
+    error = issue["error"]
+    evidence = {"eligible": False, "reason": issue["reason"], "correlation_id": error["correlation_id"]}
+    if error["retry_category"] != "retryable":
+        return evidence
+    from .sources.insdc import file_report_request
+    request = issue.get("request") or {}
+    expected = file_report_request(request.get("accession"))
+    if error.get("provider") == "ena" and expected and expected == request:
+        evidence.update(eligible=True, replay="ena_file_report", request=expected)
+    if issue.get("retry_at") is not None:
+        evidence["retry_at"] = issue["retry_at"]
+    return evidence
+
+
 def restore(issues):
     current = _issues.get()
     if current is not None:

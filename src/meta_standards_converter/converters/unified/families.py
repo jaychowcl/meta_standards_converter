@@ -174,7 +174,9 @@ class StudyFamilies:
                     except Exception as exc:
                         self.cache.setdefault(key, exc)
                         count('expansion_failed')
+                        from meta_standards_converter.provider_issues import recovery_for_operation
                         record['status'] = 'failed'
+                        record['recovery'] = recovery_for_operation(getattr(exc, '_msc_provider_issue', None))
                         loaded.diagnostics.append(Diagnostic('source_partial', f'{accession}: family expansion failed ({type(exc).__name__})', 'expansion', 'warning'))
             processed += 1
             progress(processed, unit="studies", discovered=len(groups))

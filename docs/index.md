@@ -25,7 +25,7 @@ Full flag and Python API details remain in the canonical routes below.
   title: GEO source fidelity and derived-file export exclusion
   anchor: geo-source-fidelity
   purpose: Explicit GEO annotations, additive enrichment, retained text, curator boundaries, detached file projection and intentional output migration.
-  keywords: verbatim, tissue, organism part, replicate, inferred factors, chemistry, barcode, derived files, raw files, TSV, submission date, text_normalization_suggestion
+  keywords: source validators, single XML parse, measured archive guards, preparation recovery, verbatim, tissue, organism part, replicate, inferred factors, chemistry, barcode, derived files, raw files, TSV, submission date, text_normalization_suggestion
   link: [Open section](codebase.md#geo-source-fidelity)
 
 - id: magetab-export-performance

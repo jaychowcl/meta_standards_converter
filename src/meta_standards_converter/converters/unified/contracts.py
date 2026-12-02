@@ -64,6 +64,7 @@ class Diagnostic:
     curation: CurationContext | None = None
     dataset_id: str | None = None
     http_status: int | None = None
+    resource_guard: dict | None = None
 
     def to_dict(self):
         from meta_standards_converter.diagnostics import enrich

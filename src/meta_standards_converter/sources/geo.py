@@ -9,9 +9,14 @@
 """
 Fetches data from GEO
 """
+from meta_standards_converter.diagnostics import GEOArchiveFormatError
 from meta_standards_converter.provider_issues import provider_boundary
 from meta_standards_converter.conversion_logging import measured
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+import hashlib
+import xml.etree.ElementTree as ET
 import logging
 import tarfile
 import tempfile
@@ -26,23 +31,42 @@ from meta_standards_converter.runtime_contracts import (
     get_resource_profile,
     require_disk_headroom,
 )
-from meta_standards_converter.xml_safety import parse_xml, stream_limited_response
+from meta_standards_converter.xml_safety import MeasuredSizeLimit, parse_xml, stream_limited_response
 
 
 logger = logging.getLogger(__name__)
 MAX_GEO_ARCHIVE_MEMBERS = 10_000
 
 
+_revalidation = ContextVar("geo_parse_revalidation", default=None)
+
+
+@contextmanager
+def revalidate_geo_source(accession, previous, remember):
+    token = _revalidation.set((accession, previous or {}, remember))
+    try:
+        yield
+    finally:
+        _revalidation.reset(token)
+
+
+def _unchanged_parse_error(previous):
+    error = ET.ParseError("Previously recorded malformed GEO XML is unchanged")
+    error.source_sha256 = previous["source_sha256"]
+    error.position = (previous.get("line", 0), previous.get("column", 0))
+    return error
+
+
 def _normalise_archive_member_name(name: str) -> str:
     """Return a safe canonical POSIX member name or reject it."""
 
     if not name or name.startswith("/") or "\\" in name or "\x00" in name:
-        raise ValueError(f"GEO archive contains an unsafe path: {name!r}.")
+        raise GEOArchiveFormatError("GEO archive contains an unsafe path.")
     parts = name.split("/")
     while parts and parts[0] == ".":
         parts.pop(0)
     if not parts or any(part in {"", ".", ".."} for part in parts):
-        raise ValueError(f"GEO archive contains an unsafe path: {name!r}.")
+        raise GEOArchiveFormatError("GEO archive contains an unsafe path.")
     return PurePosixPath(*parts).as_posix()
 
 
@@ -91,9 +115,17 @@ class GEOWebFetcher:
         url = f"https://ftp.ncbi.nlm.nih.gov/geo/series/{gse_nnn}/{gse}/miniml/{gse}_family.xml.tgz"
         return url
 
+    def fetch_gse_miniml(self, gse) -> str:
+        """Fetch and validate a series family, returning its original XML text."""
+        return self._fetch_miniml(gse, parser_limit=None)
+
+    def fetch_gse_root(self, gse, *, parser_limit):
+        """Return the securely parsed root under both fetcher and parser limits."""
+        return self._fetch_miniml(gse, parser_limit=parser_limit)
+
     @measured("retrieval")
     @provider_boundary(provider='geo', operation='linked_metadata')
-    def fetch_gse_miniml(self, gse) -> str:
+    def _fetch_miniml(self, gse, *, parser_limit):
         """
         creates url from gse accession, fetches miniml file, returns miniml as string.
         """
@@ -103,15 +135,26 @@ class GEOWebFetcher:
         logger.info("GEO MINiML fetch started accession=%s", gse)
 
         # use url to fetch miniml file
-        response = self.requester.get(url, stream=True)
+        registration = _revalidation.get()
+        prior, remember = registration[1:] if registration and registration[0] == gse else ({}, None)
+        headers = {}
+        for field, header in (("etag", "If-None-Match"), ("last_modified","If-Modified-Since")):
+            value = prior.get(field)
+            if isinstance(value, str) and 0 < len(value) <= 256 and value.isascii() and value.isprintable():
+                headers[header] = value
+        response = self.requester.get(url, stream=True, **({"headers":headers} if headers else {}))
+        if headers and response.status_code == 304:
+            response.close()
+            remember(prior)
+            raise _unchanged_parse_error(prior)
         response.raise_for_status()
         raw_length = response.headers.get("Content-Length")
         if raw_length in (None, ""):
-            raise ValueError("GEO archive response requires Content-Length.")
+            raise GEOArchiveFormatError("GEO archive response requires Content-Length.")
         try:
             declared_bytes = int(raw_length)
         except (TypeError, ValueError) as error:
-            raise ValueError("GEO archive Content-Length is invalid.") from error
+            raise GEOArchiveFormatError("GEO archive Content-Length is invalid.") from error
         require_disk_headroom(
             tempfile.gettempdir(),
             required_bytes=declared_bytes,
@@ -140,69 +183,88 @@ class GEOWebFetcher:
                 for member in tar:
                     member_count += 1
                     if member_count > MAX_GEO_ARCHIVE_MEMBERS:
-                        raise ValueError(
+                        raise MeasuredSizeLimit("archive_member_count", member_count, MAX_GEO_ARCHIVE_MEMBERS,
                             "GEO archive exceeds the member-count limit."
                         )
                     member_name = _normalise_archive_member_name(member.name)
                     if member_name in seen_names:
-                        raise ValueError(
-                            f"GEO archive contains duplicate member {member_name!r}."
+                        raise GEOArchiveFormatError(
+                            "GEO archive contains a duplicate member."
                         )
                     seen_names.add(member_name)
 
                     if not (member.isdir() or member.isfile()):
-                        raise ValueError(
+                        raise GEOArchiveFormatError(
                             "GEO archive contains a link or unsafe member type."
                         )
                     if member.isdir():
                         continue
                     if member.size < 0:
-                        raise ValueError("GEO archive member has an invalid size.")
+                        raise GEOArchiveFormatError("GEO archive member has an invalid size.")
                     expanded_bytes += member.size
                     if (
                         expanded_bytes
                         > self.resource_profile.max_expanded_archive_bytes
                     ):
-                        raise ValueError(
+                        raise MeasuredSizeLimit("expanded_archive", expanded_bytes, self.resource_profile.max_expanded_archive_bytes,
                             "GEO archive exceeds the expanded-byte limit."
                         )
                     if member_name.casefold().endswith(".xml"):
                         if member_name != expected_name:
-                            raise ValueError(
+                            raise GEOArchiveFormatError(
                                 "GEO archive contains an unexpected XML member."
                             )
                         if member.size > xml_limit:
-                            raise ValueError(
+                            raise MeasuredSizeLimit("xml_member", member.size, xml_limit,
                                 "GEO XML member exceeds the "
                                 f"{xml_limit} byte expanded limit."
                             )
                         miniml_file = tar.extractfile(member)
                         if miniml_file is None:
-                            raise ValueError(
+                            raise GEOArchiveFormatError(
                                 "GEO archive XML member could not be read."
                             )
                         encoded = miniml_file.read(xml_limit + 1)
                         if len(encoded) > xml_limit:
-                            raise ValueError(
+                            raise MeasuredSizeLimit("xml_member", len(encoded), xml_limit,
                                 "GEO XML member exceeds the "
                                 f"{xml_limit} byte expanded limit."
                             )
                 if encoded is None:
-                    raise ValueError(
+                    raise GEOArchiveFormatError(
                         "GEO archive is missing the expected XML member."
                     )
-        parse_xml(encoded, max_bytes=self.resource_profile.max_xml_bytes)
-        miniml = encoded.decode("utf-8")
+        limit = self.resource_profile.max_xml_bytes
+        if parser_limit is not None:
+            limit = min(limit, parser_limit)
+        if prior.get("source_sha256") and hashlib.sha256(encoded).hexdigest() == prior["source_sha256"]:
+            remember(prior)
+            raise _unchanged_parse_error(prior)
+        try:
+            root = parse_xml(encoded, max_bytes=limit)
+        except ET.ParseError as error:
+            error.source_sha256 = hashlib.sha256(encoded).hexdigest()
+            if remember:
+                signature = dict(source_sha256=error.source_sha256, line=error.position[0], column=error.position[1])
+                for field, header in (("etag","ETag"), ("last_modified","Last-Modified")):
+                    value = response.headers.get(header)
+                    if isinstance(value, str) and 0 < len(value) <= 256 and value.isascii() and value.isprintable():
+                        signature[field] = value
+                remember(signature)
+            raise
+        if remember and prior:
+            remember(None)
 
         logger.info(
-            "GEO MINiML fetch completed accession=%s archive_bytes=%s xml_characters=%s elapsed_seconds=%.3f",
+            "GEO MINiML fetch completed accession=%s archive_bytes=%s xml_bytes=%s elapsed_seconds=%.3f",
             gse,
             archive_bytes,
-            len(miniml),
+            len(encoded),
             time.monotonic() - started,
         )
 
-        return miniml
+        text = encoded.decode("utf-8")
+        return root if parser_limit is not None else text
 
 
 from meta_standards_converter.miniml.geo_parser import GEOParser
