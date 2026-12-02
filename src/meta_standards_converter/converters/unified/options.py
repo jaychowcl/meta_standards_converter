@@ -39,7 +39,7 @@ EXPRESSION = frozenset(
 )
 OUTPUT = {
     "json": {"aggregate"},
-    "magetab": {"platform_handler", "replacement_profile"},
+    "magetab": {"platform_handler", "replacement_profile", "magetab_view"},
     "tsv": {"aggregate", "allow_invalid", "replacement_profile"},
     "csv": {"aggregate", "allow_invalid", "replacement_profile"},
     "h5ad": set(EXPRESSION),
@@ -106,6 +106,8 @@ def settings(value, allowed, label, *, partial=False):
     if unknown:
         raise ValueError(f'Unsupported {label}: {", ".join(sorted(map(str, unknown)))}')
     result = dict(value)
+    if 'magetab_view' in result and result['magetab_view'] not in ('detailed', 'curator'):
+        raise ValueError('magetab_view must be detailed or curator')
     import math
     for key in ('metadata_timeout_seconds', 'metadata_max_requests'):
         item = result.get(key)

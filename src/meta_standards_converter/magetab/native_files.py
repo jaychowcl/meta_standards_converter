@@ -223,7 +223,7 @@ def _complete_branches(paths, sample_ids, raw_inventories=None):
 
 
 @measured_phase("magetab_file_projection")
-def project_native_files(data):
+def project_native_files(data, *, curator=False):
     """Consolidate native raw-file paths, keeping run-scoped archive annotations."""
     if str(data.get('source', {}).get('format', '')).upper() not in {'ENA', 'SRA'}:
         return
@@ -265,8 +265,13 @@ def project_native_files(data):
             path = {'steps': [source, node]}
             paths.append(path)
             index_path(path)
-    from .native_file_selection import source_annotations, primary_sets, _coalesced
+    from .native_file_selection import (
+        _coalesced, acquisition_layout, primary_sets, sample_aliases, source_annotations, take_source_aliases,
+    )
     paths = source_annotations(paths, {s['iid'] for s in data.get('sample', [])}, _record, _comments)
+    alias_owners = sample_aliases(data.get('sample', []))
+    aliases_by_scope = {}
+    acquisitions = {}
     groups, order, archives, inventories = {}, [], {}, {}
     for original in paths:
         path = deepcopy(original)
@@ -278,14 +283,23 @@ def project_native_files(data):
             order.append((None, original))
             continue
         scan = scans[0]
-        scope = _key([(s.get('kind'), s.get('sample_ref'), s.get('name')) for s in steps
-                      if s.get('kind') in {'source', 'sample', 'assay', 'scan'}])
+        path['steps'] = [s for s in steps if s.get('kind') != 'array_data_file']
+        acquisition = path['steps'][:path['steps'].index(scan) + 1]
+        scan_records = _scan_records(scan)
+        aliases = take_source_aliases(acquisition, alias_owners)
+        workflow = _key({**path, 'steps': acquisition})
+        evidence = aliases_by_scope.setdefault(workflow, [])
+        evidence.extend(alias for alias in aliases if alias not in evidence)
+        # Detailed exports retain the established run-wide archive inventory.
+        # Coverage for curator suppression must be established within a workflow.
+        scope = workflow if curator else _key([(s.get('kind'), s.get('sample_ref'), s.get('name')) for s in acquisition
+                                              if s.get('kind') in {'source', 'sample', 'assay', 'scan'}])
         pool = archives.setdefault(scope, [])
-        for record in _scan_records(scan):
+        for record in scan_records:
             record['ROLE'] = 'SUBMISSION_FILE'
             pool.append(deepcopy(record))
-        path['steps'] = [s for s in steps if s.get('kind') != 'array_data_file']
         identity = _key(path)
+        acquisitions[identity] = workflow
         if identity not in groups:
             groups[identity] = (path, scope, [])
             order.append((identity, None))
@@ -301,9 +315,20 @@ def project_native_files(data):
         for record in files:
             if not _fastq(record):
                 archives[scope].append(deepcopy(record))
-    selected = primary_sets(groups, _key, _fastq, _combine, archives, inventories)
+    selected = primary_sets(groups, acquisitions, _fastq, _combine, archives, inventories)
     for scope, values in archives.items():
         archives[scope] = _coalesced(values, _combine)
+    if curator:
+        from .curator_view import uncovered_files
+        primary_by_scope = {}
+        layouts = {}
+        for identity, reads in selected.items():
+            if reads:
+                path, scope, _ = groups[identity]
+                primary_by_scope.setdefault(scope, []).extend(reads)
+                layouts[scope] = acquisition_layout(path)
+        for scope, reads in primary_by_scope.items():
+            archives[scope] = uncovered_files(archives[scope], reads, layout=layouts[scope], native_primary=True)
     result = []
     for identity, original in order:
         if identity is None:
@@ -315,6 +340,8 @@ def project_native_files(data):
         reads = selected.get(identity, [record for record in files if _fastq(record)])
         for read in reads or [{}]:
             row = deepcopy(path)
+            for position, alias in aliases_by_scope[acquisitions[identity]]:
+                row['steps'][position].setdefault('comments', []).append(deepcopy(alias))
             scan = next(s for s in row['steps'] if s.get('kind') == 'scan')
             comments = scan.setdefault('comments', [])
             comments.extend(_comments(read, 'FASTQ_'))

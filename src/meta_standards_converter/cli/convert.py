@@ -76,6 +76,9 @@ def _parser(command="msc-convert", output_type=None, default_in_type=None):
     preparation.add_argument('--sdrf-source', dest='sdrf_sources', action='append', default=argparse.SUPPRESS)
     preparation.add_argument('--orientation', choices=('auto', 'genes-by-observations', 'observations-by-genes'), default=argparse.SUPPRESS, help='Orientation of an input matrix.')
     output = parser.add_argument_group('output construction')
+    if output_type in (None, 'magetab'):
+        output.add_argument('--magetab-view', choices=('detailed', 'curator'), default=argparse.SUPPRESS,
+                            help='MAGE-TAB presentation of sample characteristics and run files (default: detailed).')
     for name in ('aggregate', 'allow-invalid', 'include-var', 'include-uns'):
         _boolean(output, name, {'aggregate': 'Aggregate datasets within one logical metadata input.', 'allow-invalid': 'Allow outputs with projector-reported validation errors.', 'include-var': 'Include feature metadata in OBS output.', 'include-uns': 'Include unstructured metadata in OBS output.'}[name])
     add_replacement_profile_arguments(output)

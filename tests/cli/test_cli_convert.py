@@ -65,6 +65,7 @@ def test_omitted_defaults_are_not_forwarded(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("flag,value,key,expected", [
     ("--platform-handler", "generic", "platform_handler", "generic"),
+    ("--magetab-view", "curator", "magetab_view", "curator"),
     ("--expand-studies", None, "expand_studies", True),
     ("--no-expand-studies", None, "expand_studies", False),
     ("--asset", "GSM1=counts.tsv", "asset_specs", ["GSM1=counts.tsv"]),
@@ -138,11 +139,16 @@ def test_manifest_directory_and_current_output(source):
     assert Path("GSE1.csv").exists()
 
 
-def test_irrelevant_flags_fail_before_publication(source):
+@pytest.mark.parametrize("flag, value", [("--platform-handler", "generic"), ("--magetab-view", "curator")])
+def test_irrelevant_flags_fail_before_publication(source, flag, value):
     with pytest.raises(SystemExit) as error:
-        convert.main([str(source), "--out-type", "json", "--platform-handler", "generic"])
+        convert.main([str(source), "--out-type", "json", flag, value])
     assert error.value.code == 2
     assert not Path("GSE1.json").exists()
+
+
+def test_fixed_json_cli_does_not_advertise_magetab_view():
+    assert '--magetab-view' not in convert._parser(command='geo2json', output_type='json').format_help()
 
 
 @pytest.mark.parametrize("target", ["h5ad", "obs"])

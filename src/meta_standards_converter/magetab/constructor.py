@@ -56,6 +56,7 @@ class MAGETabExportPlan:
     technology_type: str
     prefix_rows: list
     sdrf: SDRFExportPlan
+    magetab_view: str = 'detailed'
 
 
 class AEConstructor:
@@ -66,11 +67,14 @@ class AEConstructor:
 
     @preparation_operation
     @measured("projection")
-    def miniml2magetab(self, data: MINiMLPackage, platform_handler: str | None = None) -> list:
-        return self.render(self.prepare(data, platform_handler=platform_handler))
+    def miniml2magetab(self, data: MINiMLPackage, platform_handler: str | None = None, *, magetab_view='detailed') -> list:
+        options = {'magetab_view': magetab_view} if magetab_view != 'detailed' else {}
+        return self.render(self.prepare(data, platform_handler=platform_handler, **options))
 
-    def prepare(self, data: MINiMLPackage, *, platform_handler=None) -> MAGETabExportPlan:
+    def prepare(self, data: MINiMLPackage, *, platform_handler=None, magetab_view='detailed') -> MAGETabExportPlan:
         """Validate once and build a private export plan, retaining audit effects."""
+        if magetab_view not in ('detailed', 'curator'):
+            raise ValueError('magetab_view must be detailed or curator')
         with phase("magetab_model_reconstruction"):
             # Decode validates external/changed typed inputs as well as mappings.
             # Its canonical package needs one detached view, not another complete
@@ -104,7 +108,8 @@ class AEConstructor:
         from meta_standards_converter.magetab.protocol_export import prepare_protocols
         prepare_protocols(data)
         from meta_standards_converter.magetab.native_files import project_native_files
-        project_native_files(data)
+        view_options = {'curator': True} if magetab_view == 'curator' else {}
+        project_native_files(data, **view_options)
         from .export_files import prepare_export_files
         prepare_export_files(data)
         with phase("magetab_routing"):
@@ -120,11 +125,12 @@ class AEConstructor:
             preserve_order=data.get("source", {}).get("format") in {"ENA", "SRA"})
         handler.audit.warnings.extend(data.get('extensions', {}).get('msc_workflow_preparation', {}).get('warnings', []))
         prefix_rows = self.idf_constructor.prefix_rows(data)
-        return MAGETabExportPlan(data, protocol_registry, technology_type, prefix_rows, sdrf)
+        return MAGETabExportPlan(data, protocol_registry, technology_type, prefix_rows, sdrf, magetab_view)
 
     def render(self, plan: MAGETabExportPlan) -> list:
         data = plan.data
-        sdrf = self.sdrf_constructor.render(plan.sdrf)
+        sdrf = (self.sdrf_constructor.render(plan.sdrf, curator=True) if plan.magetab_view == 'curator'
+                else self.sdrf_constructor.render(plan.sdrf))
         with phase("magetab_idf_construction"):
             idf = self.idf_constructor.miniml2idf(
                 data=data, prefix_rows=plan.prefix_rows,

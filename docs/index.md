@@ -46,8 +46,8 @@ Full flag and Python API details remain in the canonical routes below.
   title: Curator guide
   anchor: unified-cli-guide
   purpose: Stable route to the standalone curator guide for repository-to-MAGE-TAB conversion and platform selection.
-  keywords: msc-convert, installation, GEO, ArrayExpress, SRA, ENA, DDBJ, MAGETAB, platform-handler, curators
-  link: [Open section](codebase.md#unified-cli-guide)
+  keywords: msc-convert, installation, GEO, ArrayExpress, SRA, ENA, DDBJ, MAGETAB, platform-handler, magetab-view, curator SDRF, FASTQ inventory
+  link: [Open section](codebase.md#unified-cli-guide); [Choosing the SDRF view](curators-guide.md#magetab-curator-view)
 
 - id: unified-converter
   title: Unified converter API
@@ -481,7 +481,7 @@ Full flag and Python API details remain in the canonical routes below.
   title: Final metadata curation assessment
   anchor: curation-assessment
   purpose: Network-free final-package checklist, additive advisory diagnostics and lookup evidence without changing scientific output or conversion status.
-  keywords: curator warnings, missing metadata, reported_unknown, publication, PubMed, contacts, characteristics, factors, protocols, assays, run identifiers, scan alias, assay path index, lookup_no_match, CurationContext, report-json, verbose
+  keywords: curator warnings, missing metadata, reported_unknown, publication, PubMed, contacts, characteristics, factors, protocols, assays, run identifiers, scan alias, assay path index, lookup_no_match, CurationContext, report-json, verbose, publication_candidate, probable_duplicate, msc_identity.same_as
   link: [Implementation](codebase.md#curation-assessment); [Checklist and CLI examples](curators-guide.md#curation-warnings)
 
 - id: operational-events-v1

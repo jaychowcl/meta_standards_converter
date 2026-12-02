@@ -21,9 +21,11 @@ class MAGETabExporter:
     def __init__(self, constructor=None):
         self.constructor = constructor if constructor is not None else AEConstructor()
 
-    def render(self, loaded, *, platform_handler=None, replacement_profile=None):
+    def render(self, loaded, *, platform_handler=None, replacement_profile=None, magetab_view='detailed'):
         packages = self._packages_from_loaded(loaded, replacement_profile=replacement_profile)
         options = {"platform_handler": platform_handler} if platform_handler is not None else {}
+        if magetab_view != 'detailed':
+            options['magetab_view'] = magetab_view
         return [self.constructor.miniml2magetab(data=package, **options)
                 for package in packages]
 

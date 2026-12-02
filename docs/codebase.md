@@ -870,6 +870,7 @@ directory; input-manifest paths retain the existing manifest-relative semantics.
 | `--list-output-types` | Set list output types. |
 | `--platform-handler` | Force IDF and SDRF generation through the selected platform handler. Choices: `plate_single_cell_sequencing`, `droplet_single_cell_sequencing`, `tenx_v2_droplet_single_cell_sequencing`, `tenx_v3_droplet_single_cell_sequencing`, `single_cell_sequencing`, `spatial_sequencing`, `bulk_sequencing`, `sequencing`, `array`, `generic`. |
 | `--list-platform-handlers` | List available platform handler keys and exit. |
+| `--magetab-view` | Choose `detailed` (default) or `curator` for MAGE-TAB export. Python accepts `output_options["magetab_view"]`. See [SDRF views](curators-guide.md#magetab-curator-view). |
 | `--enrichment` | Set enrichment. Choices: `standard`, `curators`, `off`. |
 | `--expand-studies` | Expand verified related studies (default: enabled). |
 | `--no-expand-studies` | Disable expand studies. |
@@ -1113,7 +1114,7 @@ Raw processing still requires permission and references; matrix-combination rule
 | Destination | `output_options` keys |
 | --- | --- |
 | json | `aggregate` |
-| magetab | `platform_handler`, `replacement_profile` |
+| magetab | `platform_handler`, `replacement_profile`, `magetab_view` (default `detailed`, alternative `curator`) |
 | tsv | `aggregate`, `allow_invalid`, `replacement_profile` |
 | csv | `aggregate`, `allow_invalid`, `replacement_profile` |
 | h5ad | `accept_inferred_reference`, `allow_invalid`, `allow_unverified_combination`, `asset_manifest`, `asset_specs`, `explicit_assets`, `fasta`, `force_memory`, `force_reprocess`, `genome`, `gff`, `gtf`, `matrix_orientation`, `nextflow_config`, `params_file`, `pipeline`, `processed_checkpoint_dir`, `profile`, `replacement_profile`, `resume`, `revision`, `work_dir` |
@@ -3556,6 +3557,8 @@ reconstruction. The retired `ae_roundtrip` module is not a public interface.
 | `HostRequestGate.retry_after_seconds` [source](../src/meta_standards_converter/helpers/request_helper.py#L237) | `retry_after_seconds(value: Any, *, clock: Callable[[], float]=time.time) -> float \| None` | See source; follows the owning type contract. |
 | `meta_standards_converter.helpers.request_helper.RequestSettings` [source](../src/meta_standards_converter/helpers/request_helper.py#L438) | `RequestSettings(timeout: 'float \| tuple[float, float]' = 30, request_delay: 'float \| None' = None, max_in_flight: 'int' = 2, max_retries: 'int' = 3, retry_statuses: 'frozenset[int]' = frozenset({504, 425, 429, 403, 500, 502, 503, 408}), backoff_base: 'float' = 0.5, backoff_max: 'float' = 8.0, max_inline_wait: 'float' = 30.0) -> None` | See defining source and workflow contracts. |
 | `RequestSettings.from_resource_profile` [source](../src/meta_standards_converter/helpers/request_helper.py#L471) | `from_resource_profile(profile: ResourceProfile, **overrides: Any) -> 'RequestSettings'` | See source; follows the owning type contract. |
+| `meta_standards_converter.helpers.request_helper.provider_request_policy` [source](../src/meta_standards_converter/helpers/request_helper.py) | `provider_request_policy(url, params=None)` | Returns the shared service key and minimum interval for the actual destination and transmitted credentials. |
+| `meta_standards_converter.helpers.request_helper.shared_start_interval` [source](../src/meta_standards_converter/helpers/request_helper.py) | `shared_start_interval(key, interval, *, url="")` | Applies the shared service spacing selected for the atlas. |
 | `meta_standards_converter.helpers.request_helper.RateLimitedRequester` [source](../src/meta_standards_converter/helpers/request_helper.py#L494) | `RateLimitedRequester(service: 'str', settings: 'RequestSettings \| None' = None, get: 'Callable \| None' = None, sleep: 'Callable[[float], None] \| None' = None, clock: 'Callable[[], float] \| None' = None, event_emitter=None, host_gate: 'HostRequestGate \| None' = None, random_value: 'Callable[[], float]' = <built-in method random of Random object at 0x39431f40>)` | Apply host-wide request-start and process in-flight limits per HTTP host. |
 | `RateLimitedRequester.__init__` [source](../src/meta_standards_converter/helpers/request_helper.py#L500) | `__init__(service: str, settings: RequestSettings \| None=None, get: Callable \| None=None, sleep: Callable[[float], None] \| None=None, clock: Callable[[], float] \| None=None, event_emitter=None, host_gate: HostRequestGate \| None=None, random_value: Callable[[], float]=random.random)` | See source; follows the owning type contract. |
 | `RateLimitedRequester.get` [source](../src/meta_standards_converter/helpers/request_helper.py#L524) | `get(url: str, **kwargs: Any) -> requests.Response` | GET one URL under the process-wide host policy and bounded retries. |
@@ -5061,6 +5064,15 @@ with one confidently identified animal species outside the requested taxon
 can be excluded. Mixed species, conflicting annotations and missing evidence
 proceed to conversion.
 
+Study literature cross-references with identifiers and no direct citation produce
+one `curation_publication_candidate` per distinct paper. The assessment also
+checks the IDF display contacts for compatible richer/sparser pairs and reports
+their package-local contributor IDs in `curation_probable_duplicate`. Curators
+can confirm either relationship in a saved package. The JSON report includes
+`curation.review` with publication identifiers, title and source, or with the
+two groups of contributor IDs. The [curator checklist](curators-guide.md#curation-warnings)
+describes the fields and the review procedure.
+
 `Converter._prepare` validates the prepared packages, then calls
 `meta_standards_converter.metadata.curation.assess_curation` once per package before destination rendering.
 The deterministic, network-free assessment reads a detached canonical mapping;
@@ -5160,7 +5172,7 @@ Unexpected exceptions use `conversion_failed` and bounded DEBUG stack locations
 lines, local variables and response bodies are excluded.
 
 `Diagnostic` retains its original arguments and adds optional `action`, `provider`,
-`operation`, `location`, `correlation_id` and optional [curation context](#curation-assessment); absent additions are omitted from
+`operation`, `location`, `correlation_id`, `http_status` for classified linked-source errors, and optional [curation context](#curation-assessment). Absent additions are omitted from
 reports. `ProviderIssue` and `SafeErrorEnvelope` remain the recovery authority.
 A cause keeps its correlation ID through wrapping and cached retrieval. Provider
 issue records are emitted once at their owning recovery boundary.
@@ -5891,14 +5903,21 @@ Native semantic helpers (internal implementation contracts):
 - `meta_standards_converter.miniml.archive_results.comparison_view`
 - `meta_standards_converter.magetab.people.contributors`
 - `meta_standards_converter.magetab.people.unique_people`
+- `meta_standards_converter.magetab.people.displayed_people` selects eligible IDF columns and tracks their source contributor IDs.
+- `meta_standards_converter.magetab.people.probable_duplicates` checks those columns for pairs requiring confirmation.
+- `meta_standards_converter.magetab.native_file_selection.sample_aliases` establishes unique sample owners for repository accessions.
+- `meta_standards_converter.magetab.native_file_selection.take_source_aliases` separates verified alternate source names while grouping acquisitions and restores their evidence on export.
+- `meta_standards_converter.magetab.native_file_selection.acquisition_layout` and `meta_standards_converter.magetab.native_file_selection.read_slot` identify the supplied layout and distinguish mates, lanes and index reads.
+- `meta_standards_converter.magetab.curator_view.uncovered_files` retains inventory files without a covered primary representation.
+- `meta_standards_converter.magetab.curator_view.curate_document` applies the curator view to aligned SDRF occurrences before globally empty column groups are removed.
 - `meta_standards_converter.magetab.native_file_selection.source_annotations`
 - `meta_standards_converter.magetab.native_file_selection.primary_sets`
 - `meta_standards_converter.magetab.native_file_selection.prune_empty_file_columns`
 - `meta_standards_converter.metadata.archive_workflows.mark_file_origins`
 
-IDF people are selected through study/sample/protocol associations (including inline sample contacts); platform-only contacts and the explicitly identified GEO repository service contact are excluded. Legacy unscoped root people remain eligible. Export columns coalesce identical facts and only unambiguously compatible named contacts with a matching non-generic email. Departments/laboratories and secondary emails remain visible; opaque facts, conflicting affiliations and source contributor occurrences are preserved. Protocol export recognizes the library-construction and treatment type aliases, but sparse definitions cannot choose between conflicting hardware, ontology or registered accessions. Definition consolidation never deletes distinct applications. In generated native material paths only, an exact compound extraction/library description reuses the single plain native library application bound to the same experiment and run. The generated Extract follows that application; authored procedure order, decorated applications, ambiguous bindings and authored material workflows are preserved. Both supplied type-specific definitions remain declared.
+IDF people are selected through study/sample/protocol associations (including inline sample contacts); platform-only contacts and the explicitly identified GEO repository service contact are excluded. Legacy unscoped root people remain eligible. Export columns coalesce identical facts. A matching non-generic email or a reviewed package-local contributor reference can also join contacts when every member has compatible personal identifiers and contact details. Departments/laboratories and secondary emails remain visible; opaque facts, conflicting affiliations and source contributor occurrences are preserved. Protocol export recognizes the library-construction and treatment type aliases, but sparse definitions cannot choose between conflicting hardware, ontology or registered accessions. Definition consolidation never deletes distinct applications. In generated native material paths only, an exact compound extraction/library description reuses the single plain native library application bound to the same experiment and run. The generated Extract follows that application; authored procedure order, decorated applications, ambiguous bindings and authored material workflows are preserved. Both supplied type-specific definitions remain declared.
 
-Native read-file presentation selects one complete source set per explicitly matching acquisition: ArrayExpress, GEO, native generated, then submitted reads. Enrichment labels file records with `link.repository` and `link.source_accession`; these string fields identify the file record source, not a per-field provenance ledger. Legacy structured values remain opaque annotations and cannot participate in source ranking. Known missing locations or explicit mate/index/lane roles prevent preferred subsets from replacing complete alternatives. Saved records without origin retain a conservative unlabelled-set fallback. Different same-priority sources and genuinely different processing branches remain separate. All original MINiML records remain; other representations appear as run archive annotations.
+Native read-file presentation selects one complete source set per explicitly matching acquisition: ArrayExpress, GEO, native generated, then submitted reads. Enrichment labels file records with `link.repository` and `link.source_accession`; these string fields identify the file record source, not a per-field provenance ledger. Legacy structured values remain opaque annotations and cannot participate in source ranking. Known missing locations or explicit mate/index/lane roles prevent preferred subsets from replacing complete alternatives. Saved records without origin retain a conservative unlabelled-set fallback. Different same-priority sources and genuinely different processing branches remain separate. The detailed view retains the run-wide archive inventory. The curator view checks each inventory occurrence against the selected reads of its workflow. Both operate on a detached export copy. See [SDRF views](curators-guide.md#magetab-curator-view).
 
 Sample-only results export as `SAMPLE_FILE_*` source-node comments, with aligned filename/URI/format/checksum fields and explicit upstream processing/input/context metadata. They are attached only where supplied biological-source facts agree. An independently described aliquot retains its own biological annotation row; no run is invented. Study files stay in IDF study comments. Globally empty optional file-field labels are omitted; all occurrences of any populated label remain aligned.
 

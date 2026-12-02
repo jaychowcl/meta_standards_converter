@@ -18,6 +18,8 @@ from meta_standards_converter.magetab.sdrf.model import SDRFEdge
 from meta_standards_converter.magetab.sdrf.model import SDRFPath
 from meta_standards_converter.magetab.sdrf.model import SDRFAudit
 
+REQUIRED_CHARACTERISTICS = ('organism', 'organism part', 'developmental stage', 'disease', 'genotype')
+
 def classify_file(path: str) -> str:
     from ....metadata.file_resolution import classify
     return classify(path)
@@ -172,7 +174,7 @@ class _BaseSDRFHandler(SDRFRenderer):
         required_attrs = OrderedDict(
             (
                 (tag, SDRFAttr(label=f"Characteristics[{tag}]", value=None, required=True))
-                for tag in ("organism", "organism part", "developmental stage", "disease", "genotype")
+                for tag in REQUIRED_CHARACTERISTICS
             )
         )
         extra_attrs = []

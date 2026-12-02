@@ -131,6 +131,28 @@ Verified related-study expansion is enabled by default, independently of enrichm
 Use `--no-expand-studies` to disable it. The guide's curator audience does not change
 the default `standard` enrichment preset.
 
+<a id="magetab-curator-view"></a>
+## Choosing the SDRF view
+
+`msc-convert SRP224376 --in-type sra_accession --out-type magetab --magetab-view curator --out magetabs`
+
+The default `detailed` view includes the file inventory. In both views MSC selects
+one complete primary read set for each verified acquisition. A peer source name
+linked to the same sample stays visible as evidence. Missing mates, lanes or index
+reads can change which set is selected. Distinct workflows stay separate.
+
+The `curator` view keeps the primary filename, URI and read identifiers. It hides
+the four FASTQ detail fields (format, role, bytes and MD5) and inventory records
+covered by the primary reads. A BAM with the only available link or a submitted
+index read with no primary counterpart remains visible. An optional characteristic
+whose value is `missing` becomes blank. Its column disappears only when every row
+is blank and it has no populated qualifier. Required characteristics, units,
+ontology annotations and specific reasons such as `not collected` are preserved.
+
+Use either view on a saved JSON package with `--enrichment off --no-expand-studies`
+to compare the same metadata. Python callers select the view through
+`Converter.convert(..., out_type="magetab", output_options={"magetab_view": "curator"})`.
+
 <a id="curation-warnings"></a>
 ## Finding metadata that needs curation
 
@@ -188,6 +210,23 @@ verbosity (subject to any explicit file-level filter). Reports and Python
 describes the curator step. For an absent field, the pointer identifies its
 expected field or containing metadata group. Available lookup context is additive.
 `--report-json -` keeps stdout JSON-only; human output stays on stderr.
+
+When `curation_publication_candidate` appears, follow its JSON pointer to the
+study-level literature record. The verbose summary lists every distinct candidate paper.
+Check the title, identifiers and byline against
+the study. To confirm the paper, copy its hydrated publication object into
+`series.pubmed_publication` in a reviewed JSON copy. Export that copy to populate
+the IDF publication fields together. Sample- and run-level citations keep their
+original scope.
+
+`curation_probable_duplicate` lists the contributor IDs behind two displayed
+contacts with compatible names, institutions and details. Once their identity is
+confirmed, keep the source records and add the other contributor IDs to one of
+the records under `extensions.msc_identity.same_as`. For example, a reference
+to the declared contributor `contact-2` looks like
+`{"extensions":{"msc_identity":{"same_as":[{"ref":"contact-2"}]}}}`.
+Use the actual package-local IDs from the report. On export MSC checks the facts
+of every connected contact before combining their IDF Person columns.
 
 ## Forcing a platform
 
@@ -279,6 +318,11 @@ and remains partial on later export. This loading fallback also applies with
 `--enrichment off --no-expand-studies`. Supply the study's original IDF and SDRF
 files to recover ArrayExpress metadata. A confirmed access denial is not
 automatically retried; temporary provider failures retain their own retry status.
+
+For a direct ENA conversion with an inaccessible linked ArrayExpress record,
+the warning identifies the linked accession, provider and available HTTP status.
+The ENA output is partial. To use a local copy of the deposited annotations, run
+`msc-convert study.idf.txt --in-type magetab --sdrf-source study.sdrf.txt --out-type magetab --out recovered`.
 
 The summary distinguishes `partial output written` from `no output produced`, with
 the failure stage and suggested action. Exit zero means complete; partial and

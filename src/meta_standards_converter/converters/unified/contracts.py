@@ -46,6 +46,7 @@ class CurationContext:
     lookup_provider: str | None = None
     lookup_identifier: str | None = None
     lookup_identifier_kind: str | None = None
+    review: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,7 @@ class Diagnostic:
     correlation_id: str | None = None
     curation: CurationContext | None = None
     dataset_id: str | None = None
+    http_status: int | None = None
 
     def to_dict(self):
         from meta_standards_converter.diagnostics import enrich
@@ -71,6 +73,8 @@ class Diagnostic:
             value['provider_issue'] = self.provider_issue.to_dict()
         if self.curation is not None:
             value['curation'] = asdict(self.curation)
+            if self.curation.review is None:
+                value['curation'].pop('review')
         return value
 
 
