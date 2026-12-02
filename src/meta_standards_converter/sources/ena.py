@@ -268,6 +268,19 @@ class ENASource:
                 primary = row.get('study_accession') or study
                 if study and StudySeed(study, primary) not in result.studies:
                     result.studies.append(StudySeed(study, primary))
+        if kind == 'study' and not result.studies and any(
+                500 <= (getattr(getattr(error, 'response', None), 'status_code', None) or 0) < 600
+                for error in result.failures):
+            # Browser identifiers can establish this exact study/project pair
+            # even while Portal membership searches are unavailable.
+            root = self.verified_xml([accession], result, 'study')
+            if root is not None and len(root) == 1:
+                node = root[0]
+                project_accession = identifier(node)
+                if (re.fullmatch(r'PRJ(?:NA|EB|DB|DA)\d+', project_accession or '')
+                        and accession in {e.text for e in node.findall('IDENTIFIERS/SECONDARY_ID')}
+                        and node.find('.//UMBRELLA_PROJECT') is None):
+                    result.studies.append(StudySeed(accession, project_accession))
         if not result.studies:
             from .errors import MetadataSourceError
             if clean_empty and not result.failures:

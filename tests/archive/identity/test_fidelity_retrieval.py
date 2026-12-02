@@ -15,6 +15,25 @@ from meta_standards_converter.sources.archive_support import StudySeed, Resoluti
 from meta_standards_converter.miniml.insdc_support import files_from_ena, accessions
 from tests.support.transport import HTTP
 
+
+@pytest.mark.parametrize('alias,expected', [('SRP224376', [StudySeed('SRP224376', 'PRJNA575879')]),
+                                           ('SRP999999', [])])
+def test_ena_can_verify_the_exact_study_when_portal_search_is_unavailable(alias, expected):
+    from requests import HTTPError, Response
+
+    def handler(url, params, fmt):
+        if url.endswith('/search'):
+            response = Response()
+            response.status_code = 500
+            raise HTTPError(response=response)
+        assert '/xml/SRP224376' in url
+        return ET.fromstring(f'<PROJECT_SET><PROJECT accession="PRJNA575879"><IDENTIFIERS>'
+                             f'<SECONDARY_ID>{alias}</SECONDARY_ID></IDENTIFIERS></PROJECT></PROJECT_SET>')
+
+    result = ENASource(http=HTTP(handler)).resolve('SRP224376')
+    assert result.studies == expected
+    assert result.issues  # Retain the original provider failure and partial status.
+
 @pytest.mark.parametrize('accession,uid', [('PRJEB43529','713744'), ('PRJEB2208','203921'), ('PRJDA38027','38027')])
 def test_project_fetch_resolves_exact_uid_and_validates(accession, uid):
     def handler(url,p,fmt):

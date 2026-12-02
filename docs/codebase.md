@@ -6072,6 +6072,11 @@ equivalence was established. See the official
 and [file-report contract](https://ena-docs.readthedocs.io/en/latest/retrieval/programmatic-access/file-reports.html).
 This choice preserves coverage rather than deriving absence from a smaller report.
 
+If Portal study resolution returns an HTTP 5xx for an exact SRP, ERP or DRP
+accession, MSC also checks ENA Browser XML. A single non-umbrella project
+with the requested secondary study accession can establish its BioProject.
+The original Portal failure remains in the diagnostics.
+
 ENA Browser recovery reconciles explicit requested identities before accepting
 records and checks their entity types. A read-study accession can return a PROJECT
 record whose explicit primary/secondary/archive identifiers bind that accession,
