@@ -519,11 +519,13 @@ class LinkedArchiveEnricher:
     def enrich(self, package, *, session=None, mode=None):
         from ..converters.unified.contracts import Diagnostic
         package, issues = self.enrich_selected(package, session=session, mode=mode)
-        return package, [issue.message if isinstance(issue, Diagnostic) else issue for issue in issues]
+        return package, [issue.message if isinstance(issue, Diagnostic) else issue for issue in issues
+                         if not isinstance(issue, Diagnostic) or issue.severity != 'info']
 
     def enrich_selected(self, package, *, accessions=None, session=None, mode=None):
         from dataclasses import replace
         from ..diagnostics import diagnose
+        from ..converters.unified.contracts import Diagnostic
         from ..sources.errors import MetadataSourceError
         from .session import PreparationSession
         session = session if session is not None else PreparationSession()
@@ -535,7 +537,12 @@ class LinkedArchiveEnricher:
         candidates = {'E-GEOD-' + acc[3:] for acc in discovered if acc.startswith('GSE')}
         probes = candidates - discovered
         links = sorted(discovered | candidates, key=lambda a: (a.startswith('E-'), a))
+        origin = package.to_mapping()
+        read_studies = sorted(a for a in entity_ids(origin['series']) if re.fullmatch(r'[SED]RP[0-9]+', a))
         for accession in links:
+            files = {'arrayexpress_accession': accession} if accession.startswith('E-') else {}
+            if files and len(read_studies) == 1 and origin.get('source', {}).get('format') == 'ENA':
+                files['ena_study'] = read_studies[0]
             try:
                 if accession.startswith('GSE'):
                     if self.geo is None:
@@ -549,7 +556,11 @@ class LinkedArchiveEnricher:
                     packages = session.load(self.ae, accession)
                 candidates = [p for p in packages if accession in entity_ids(p.to_mapping()['series'])]
                 if len(candidates) != 1:
-                    issues.append(f'{accession}: ambiguous or unavailable enrichment study')
+                    message = f'{accession}: ambiguous or unavailable enrichment study identity'
+                    issues.append(Diagnostic('source_partial', message, 'preparation', 'warning',
+                        provider='biostudies', operation='linked_metadata', location=accession,
+                        archive_files=dict(files, outcome='linked_unavailable', reason='study_identity_unresolved'))
+                        if files else message)
                     continue
                 if accession in probes:
                     common = entity_ids(package.to_mapping()['series']) & entity_ids(candidates[0].to_mapping()['series'])
@@ -558,7 +569,13 @@ class LinkedArchiveEnricher:
                         continue
                 from .archive_diagnostics import consistency_issues
                 issues.extend(f'{accession}: {issue}' for issue in consistency_issues(candidates[0].to_mapping()))
-                package, merge_issues = merge_archive_metadata(package, candidates[0], prefer=True, linked_accession=accession, mode=mode)
+                merged, merge_issues = merge_archive_metadata(package, candidates[0], prefer=True, linked_accession=accession, mode=mode)
+                if files and merged is not package:
+                    issues.append(Diagnostic('deposited_files_used',
+                        f'MSC used study metadata from the deposited IDF and SDRF for {accession}.',
+                        'preparation', 'info', provider='biostudies', operation='linked_metadata', location=accession,
+                        archive_files=dict(files, outcome='deposited')))
+                package = merged
                 issues.extend(merge_issues)
             except MetadataSourceError as error:
                 cause = diagnose(error, stage='preparation', provider=error.provider,
@@ -566,7 +583,13 @@ class LinkedArchiveEnricher:
                 action = cause.action
                 if accession.startswith('E-') and error.code in MetadataSourceError.FALLBACK_CODES:
                     action = 'Supply the local IDF with --in-type magetab and its SDRF with --sdrf-source.'
-                issues.append(replace(cause, operation='linked_metadata', action=action, http_status=error.http_status))
+                issues.append(replace(cause, operation='linked_metadata', action=action, http_status=error.http_status,
+                    archive_files=dict(files, outcome='linked_unavailable', reason=error.code) if files else None))
             except Exception as error:
-                issues.append(f'{accession}: enrichment unavailable ({type(error).__name__})')
+                if files:
+                    cause = diagnose(error, stage='preparation', provider='biostudies', location=accession, severity='warning')
+                    issues.append(replace(cause, operation='linked_metadata', archive_files=dict(
+                        files, outcome='linked_unavailable', reason=cause.code)))
+                else:
+                    issues.append(f'{accession}: enrichment unavailable ({type(error).__name__})')
         return package, issues

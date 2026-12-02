@@ -166,9 +166,17 @@ class InputHandler:
             from meta_standards_converter.sources.errors import MetadataSourceError
             try:
                 packages = context.session.load(context.ae_source(), token, **context.input_options)
-                return metadata_input(packages, "biostudies")
+                return metadata_input(packages, "biostudies", [Diagnostic(
+                    'deposited_files_used', f'MSC read the deposited IDF and SDRF for {token}.', 'load', 'info',
+                    provider='biostudies', operation='accession_load', location=token,
+                    archive_files={'arrayexpress_accession': token, 'outcome': 'deposited'})])
             except MetadataSourceError as error:
                 if error.code not in error.FALLBACK_CODES:
+                    from dataclasses import replace
+                    from meta_standards_converter.diagnostics import diagnose
+                    cause = diagnose(error, stage='load', provider='biostudies', location=token)
+                    error._msc_preserved_diagnostic = replace(cause, archive_files={
+                        'arrayexpress_accession': token, 'outcome': 'original_unavailable', 'reason': error.code})
                     raise
                 return self._ae_fallback(token, context, error)
         provider = self.kind.split("_")[0]
@@ -185,6 +193,7 @@ class InputHandler:
         from dataclasses import replace
         from meta_standards_converter.diagnostics import diagnose
         original_diagnostic = diagnose(original, stage='load', severity='warning', location=token)
+        mapping = None
         try:
             source = self._native_source('ena', context)
             mapping = context.session.retrieve(('ae_fallback', id(source), token),
@@ -196,7 +205,7 @@ class InputHandler:
                 for package in group.packages:
                     if not set(study_ids(package)) & {mapping.study, mapping.project}:
                         raise InputError('fallback_invalid', 'ENA metadata does not match the verified study; supply the ArrayExpress IDF and SDRF files.')
-                    packages.append(annotate(package, token, mapping, original.code))
+                    packages.append(annotate(package, token, mapping, original.code, http_status=original.http_status))
                 groups.append(replace(group, packages=tuple(packages)))
             loaded.metadata = replace(loaded.metadata, groups=tuple(groups))
             loaded.content_id = canonical_identity(loaded.metadata)
@@ -205,8 +214,13 @@ class InputHandler:
         except Exception as error:
             # Keep the original condition and the independent fallback failure.
             # The final exception retains its own retry eligibility.
+            files = {'arrayexpress_accession': token, 'outcome': 'unavailable', 'reason': original.code}
+            if mapping is not None:
+                files['ena_study'] = mapping.study
             error._msc_source_diagnostics = [original_diagnostic, Diagnostic(
-                'fallback_failed', 'Verified ENA fallback could not provide usable metadata. Supply the ArrayExpress IDF and SDRF files.', 'load')]
+                'fallback_failed', 'MSC could not recover the study from ENA.', 'load', provider='ena',
+                operation='source_fallback', location=token, http_status=original.http_status,
+                correlation_id=original_diagnostic.correlation_id, archive_files=files)]
             raise
 
     def _native(self, token, provider, context, **options):

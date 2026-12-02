@@ -10,6 +10,7 @@
 from collections import OrderedDict
 import hashlib
 import json
+import re
 
 
 def _priority(diagnostic):
@@ -28,9 +29,21 @@ class _Groups:
         self.counts = {}
         self.curation = OrderedDict()
         self.fields = OrderedDict()
+        self.archive = {}
+        self.explained_causes = set()
 
     def add(self, diagnostic):
         d = dict(diagnostic)
+        files = d.get('archive_files')
+        if files:
+            if d.get('correlation_id'):
+                self.explained_causes.add(d['correlation_id'])
+            accession = files['arrayexpress_accession']
+            previous = self.archive.get(accession, {})
+            if previous.get('outcome') != 'recovered' or files['outcome'] == 'deposited':
+                self.archive[accession] = files
+            if not self.verbose:
+                return
         if d.get('provider_issue') and d['code'] == 'source_partial':
             from ..diagnostics import CATALOGUE
             issue = d['provider_issue']
@@ -77,10 +90,44 @@ class _Groups:
                 fallback = next((v for v in group if v.get('code') == 'source_fallback'), None)
                 group[:] = [group[0]] + ([fallback] if fallback is not None and fallback is not group[0] else [])
 
+    def archive_lines(self):
+        reasons = {'source_inaccessible': 'BioStudies denied access to the original files',
+                   'source_not_found': 'BioStudies could not find the study',
+                   'missing_idf': 'The study listing has no IDF',
+                   'missing_sdrf': 'The study listing has no SDRF',
+                   'ambiguous_idf': 'The study listing has several possible IDFs',
+                   'ambiguous_sdrf': 'The study listing has several possible SDRFs',
+                   'provider_response_invalid': 'BioStudies returned an unreadable response',
+                   'study_identity_unresolved': 'MSC could not match the linked study to the deposited files'}
+        for ae, files in self.archive.items():
+            ena = files.get('ena_study')
+            if files['outcome'] == 'deposited':
+                yield f'  MSC used the deposited IDF and SDRF for {ae}.'
+                continue
+            reason = reasons.get(files.get('reason'), 'MSC could not retrieve the original files')
+            yield f'  {reason} for {ae}.'
+            if files['outcome'] == 'unavailable':
+                yield '  MSC could not recover the study from ENA.'
+            elif files['outcome'] in {'linked_unavailable', 'recovered'}:
+                if ena:
+                    yield f'  MSC used metadata from ENA study {ena}.'
+                yield '  The sample annotations and protocol descriptions from ArrayExpress may be incomplete.'
+            elif files.get('reason') == 'provider_response_invalid':
+                yield '  Try the archive again later, or use a local copy of the deposited files.'
+            stem = ae if re.fullmatch(r'E-[A-Z]+-[0-9]+', ae) else 'study'
+            yield '  With the original files in the current folder, run'
+            yield f'    msc-convert {stem}.idf.txt --in-type magetab --sdrf-source {stem}.sdrf.txt --out-type magetab --out recovered'
+
     def lines(self):
         for key, group in sorted(self.groups.items(), key=lambda item: _priority(item[1][0])):
+            if not self.verbose and key in self.explained_causes:
+                group = [d for d in group if d.get('provider') != 'biostudies' or d.get('severity') == 'error']
+                if not group:
+                    continue
             for d in group:
                 context = ' '.join(str(d[k]) for k in ('provider', 'location') if d.get(k))
+                if d.get('archive_files') and d.get('http_status'):
+                    context += f" HTTP {d['http_status']}"
                 yield f"  {d.get('stage') or 'conversion'} [{d.get('code')}]{' '+context if context else ''}: {d.get('message')}"
             action = next((d.get('action') for d in reversed(group) if d.get('action')), None)
             if action and not any(action in d.get('message', '') for d in group):
@@ -119,7 +166,8 @@ class _Groups:
             label = field.split('.', 1)[-1].replace('_', ' ')
             condition = {'missing': 'missing', 'reported_unknown': 'reported as unknown',
                          'lookup_no_match': 'not resolved by lookup',
-                         'lookup_incomplete': 'incomplete in the lookup response'}.get(reason, reason.replace('_', ' '))
+                         'lookup_incomplete': 'incomplete in the lookup response',
+                         'ambiguous_experiment_type': 'needs review', 'conflicting_declarations': 'has conflicting declarations'}.get(reason, reason.replace('_', ' '))
             if reason == 'probable_duplicate':
                 description = f"{len(values)} possible duplicate contact pair{'s' if len(values) != 1 else ''}"
             else:

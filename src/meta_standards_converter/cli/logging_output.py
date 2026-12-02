@@ -220,7 +220,7 @@ class ConsoleHandler(logging.Handler):
         if kind == 'diagnostic':
             if attrs.get('correlation_id') and record.levelno >= logging.WARNING:
                 self.support.add(attrs | {'stage': event['stage']}, source=attrs.get('source'))
-            if record.levelno < self.threshold:
+            if record.levelno < self.threshold and not attrs.get('archive_files'):
                 return
             self.pending.setdefault(key, _Groups(verbose=self.threshold <= logging.INFO,
                 detailed=self.threshold <= logging.DEBUG)).add(
@@ -244,6 +244,12 @@ class ConsoleHandler(logging.Handler):
             if not self.progress.quiet:
                 for line in _item_lines(attrs.get('source'), attrs.get('item_id'), event['status'], attrs.get('artifact_paths') or {}):
                     self.progress.message(line)
+                if group and group.archive:
+                    paths = tuple((attrs.get('artifact_paths') or {}).values())
+                    if all(any(path.endswith(ext) for path in paths) for ext in ('.idf.txt', '.sdrf.txt')):
+                        self.progress.message('  MSC wrote the study description (IDF) and sample table (SDRF) listed above.')
+                    for line in group.archive_lines():
+                        self.progress.message(line)
             if group:
                 for line in group.lines():
                     self.progress.message(line)

@@ -94,11 +94,18 @@ class MetadataPreparation:
         from meta_standards_converter.provider_issues import snapshot
         for evidence in recorded(package):
             records.append(dict(evidence, operation='source_fallback', status='partial', provider='ena'))
-            diagnostics.append(Diagnostic('source_fallback',
-                f"{evidence.get('requested_accession')}: loaded verified ENA study {evidence.get('study')}; ArrayExpress-specific metadata was unavailable. Supply its IDF/SDRF files to restore that metadata.",
-                'load', 'warning', provider='ena', operation='source_fallback',
+            requested, study = evidence.get('requested_accession'), evidence.get('study')
+            files = None
+            message = 'The saved study records a partial ENA recovery. Check the original ArrayExpress IDF and SDRF.'
+            if isinstance(requested, str) and isinstance(study, str) and requested and study:
+                files = {'arrayexpress_accession': requested, 'ena_study': study, 'outcome': 'recovered',
+                         'reason': str(evidence.get('reason') or 'source_unavailable')}
+                message = f'{requested}: loaded verified ENA study {study}. The original ArrayExpress IDF and SDRF were unavailable.'
+            diagnostics.append(Diagnostic('source_fallback', message,
+                'load', 'warning', provider='ena', operation='source_fallback', location=requested,
+                http_status=evidence.get('http_status'), archive_files=files,
                 correlation_id=next((issue.error.correlation_id for issue, _ in snapshot().values()
-                    if issue.error.provider == 'biostudies' and issue.error.location == evidence.get('requested_accession')), None)))
+                    if issue.error.provider == 'biostudies' and issue.error.location == requested), None)))
         ids = study_ids(package)
         identity = package.to_mapping().get("series", {}).get("iid") or (ids[0] if ids else "input")
 
@@ -127,7 +134,8 @@ class MetadataPreparation:
                 with _budget_stage(name):
                     candidate, issues = fn(MINiMLCodec().decode(package, strict=True).package)
                 package = MINiMLCodec().decode(candidate, strict=True).package
-                record["status"] = "partial" if issues else "completed"
+                incomplete = any(not isinstance(issue, Diagnostic) or issue.severity in {'warning', 'error'} for issue in issues)
+                record["status"] = "partial" if incomplete else "completed"
                 causes = [issue for issue, recovered in snapshot().values() if not recovered and issue.operation == name]
                 cause = causes[0] if len(causes) == 1 else None
                 diagnostics.extend(issue if isinstance(issue, Diagnostic) else Diagnostic("source_partial", f"{identity}: {name}: {issue}", "preparation", "warning",
@@ -236,7 +244,7 @@ class MetadataPreparation:
         # that have no separate HTTP retrieval event.
         partial = [replace(issue, code='source_partial', message=f'Linked metadata unavailable for {issue.location}.')
                    for issue in issues if isinstance(issue, Diagnostic) and issue.operation == 'linked_metadata'
-                   and issue.code != 'source_partial']
+                   and issue.severity in {'warning', 'error'} and issue.code != 'source_partial']
         return package, [*issues, *partial]
 
     def _standard(self, package, provider, records, identity):

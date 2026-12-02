@@ -25,7 +25,7 @@ def test_fallback_console_groups_one_cause(monkeypatch, capsys, tmp_path):
     assert convert.main([MAPPINGS[0][0], '--out-type', 'json', '--out', str(tmp_path),
                          '--enrichment', 'off', '--no-expand-studies', '--progress', 'off']) == 1
     stderr = capsys.readouterr().err
-    assert stderr.count('BioStudies reports Study not accessible') == 1
+    assert stderr.count('BioStudies denied access to the original files') == 1
     assert 'partial output written' in stderr
     assert MAPPINGS[0][1] in stderr
     assert 'provider_issue' not in stderr

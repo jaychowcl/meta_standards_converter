@@ -11,8 +11,6 @@ import json
 import pytest
 from meta_standards_converter.converters import Converter, PreparationPolicy, RuntimeOptions
 from meta_standards_converter.sources.errors import MetadataSourceError
-from tests.support.ae import MAPPINGS
-
 from tests.support.ae import MAPPINGS, services
 
 
@@ -25,7 +23,7 @@ def test_direct_ena_names_inaccessible_link_in_default_cli(monkeypatch, capsys, 
                          '--no-peer-provider', '--no-expand-studies', '--progress', 'off',
                          '--report-json', '-']) == 1
     out = capsys.readouterr()
-    assert all(value in out.err for value in [ae, 'source_inaccessible', '403', 'IDF', 'SDRF'])
+    assert all(value in out.err for value in [ae, 'BioStudies denied access', 'IDF', 'SDRF'])
     item = json.loads(out.out)['items'][0]
     assert (item['execution'], item['validation'], item['completeness']) == ('succeeded', 'valid', 'partial')
     issue = next(d for d in item['diagnostics'] if d['code'] == 'source_inaccessible')
@@ -101,8 +99,11 @@ def test_cli_reports_action_and_no_output(monkeypatch, capsys, tmp_path):
     assert convert.main([MAPPINGS[0][0], '--out-type', 'json', '--out', str(tmp_path), '--progress', 'off', '--report-json', '-']) == 1
     captured = capsys.readouterr()
     assert json.loads(captured.out)['status'] == 'failed'
-    assert 'no output produced' in captured.err and 'ambiguous_idf' in captured.err
-    assert 'load' in captured.err and 'Select an IDF' in captured.err
+    assert 'no output produced' in captured.err
+    assert f'msc-convert {MAPPINGS[0][0]}.idf.txt' in captured.err
+    assert 'several possible IDFs' in captured.err and 'used metadata from ENA' not in captured.err
+    finding = json.loads(captured.out)['items'][0]['diagnostics'][0]
+    assert finding['code'] == 'ambiguous_idf' and finding['archive_files']['outcome'] == 'original_unavailable'
 
 
 def test_cli_partial_output_and_direct_json_mediated_exports_agree(monkeypatch, capsys, tmp_path):
@@ -173,3 +174,104 @@ def test_native_fallback_and_peer_activity_reaches_consumer_metrics(tmp_path, pr
     native.source.http = ArchiveHTTP(provider, requester=source.requester)
     native.source.http.get('https://www.ebi.ac.uk/ena/portal/api/search', fmt='json')
     assert native.metrics().provider_attempts == 1
+
+
+@pytest.mark.parametrize('ae,ena,project', MAPPINGS)
+@pytest.mark.parametrize('direct_ena,verbose', [(False, False), (True, False), (False, True)])
+def test_curator_can_locate_partial_files_understand_loss_and_import_originals(ae, ena, project, direct_ena, verbose,
+                                                                              tmp_path, capsys, monkeypatch):
+    from meta_standards_converter.cli import convert
+    deps, _ = services(ae, ena, project)
+    monkeypatch.setattr(convert, 'Converter', lambda: Converter(services=deps))
+    logfile = tmp_path / 'events.jsonl'
+    args = [ena if direct_ena else ae, '--in-type', 'ena' if direct_ena else 'ae_accession',
+            '--out-type', 'magetab', '--out', str(tmp_path / 'tables'), '--progress', 'off',
+            '--no-peer-provider', '--no-expand-studies', '--report-json', '-',
+            '--log-file', str(logfile), '--log-format', 'jsonl']
+    assert convert.main(args + (['-v'] if verbose else [])) == 1
+    streams = capsys.readouterr()
+    item, = json.loads(streams.out)['items']
+    for fragment in ('IDF', 'SDRF', 'BioStudies denied access', 'sample annotations', 'protocol descriptions',
+                     f'ENA study {ena}', f'msc-convert {ae}.idf.txt --in-type magetab --sdrf-source {ae}.sdrf.txt',
+                     *(path for path in item['artifacts'].values() if path.endswith('.txt'))):
+        assert fragment in streams.err
+    events = [json.loads(line) for line in logfile.read_text().splitlines()]
+    outcome = next(d for d in item['diagnostics'] if d.get('archive_files', {}).get('ena_study') == ena)
+    assert outcome['archive_files']['arrayexpress_accession'] == ae
+    assert outcome['http_status'] == 403 and outcome['archive_files']['reason'] == 'source_inaccessible'
+    assert any(e['attributes'].get('archive_files') == outcome['archive_files']
+               and e['attributes'].get('http_status') == 403 for e in events)
+    if not verbose:
+        lead = streams.err.split('Technical details for support')[0]
+        assert 'could not finish linked metadata' not in lead
+        assert 'experiment type ambiguous experiment type' not in lead
+    if verbose:
+        assert 'HTTP 403' in streams.err and 'source_inaccessible' in streams.err
+
+
+def test_accessible_link_reports_deposited_files_and_exports_their_metadata(tmp_path, capsys, monkeypatch):
+    from meta_standards_converter.cli import convert
+    from meta_standards_converter.miniml import MINiMLCodec
+    from unittest.mock import Mock
+    ae, ena, project = MAPPINGS[0]
+    deps, data = services(ae, ena, project)
+    from copy import deepcopy
+    data = deepcopy(data)
+    data['source'] = {'format': 'MAGE-TAB'}
+    data['series']['title'] = 'Title from deposited IDF'
+    deps['ae_source'].load = Mock(return_value=[MINiMLCodec().decode(data).package])
+    monkeypatch.setattr(convert, 'Converter', lambda: Converter(services=deps))
+    convert.main([ena, '--in-type', 'ena', '--out-type', 'magetab', '--out', str(tmp_path),
+                  '--no-peer-provider', '--no-expand-studies', '--progress', 'off', '--report-json', '-'])
+    streams = capsys.readouterr()
+    item, = json.loads(streams.out)['items']
+    assert item['validation'] == 'valid'
+    assert 'deposited IDF and SDRF' in streams.err and ae in streams.err
+    assert any(d.get('archive_files', {}).get('outcome') == 'deposited' for d in item['diagnostics'])
+    assert 'Title from deposited IDF' in next(tmp_path.glob('*.idf.txt')).read_text()
+    assert all(r['status'] == 'completed' for r in item['preparation'] if r['operation'] == 'linked_metadata')
+
+
+def test_failed_ena_recovery_gives_a_local_import_without_claiming_files_were_written(tmp_path, capsys, monkeypatch):
+    from meta_standards_converter.cli import convert
+    ae, ena, project = MAPPINGS[0]
+    deps, _ = services(ae, ena, project)
+    deps['ena_source'].resolve_arrayexpress.side_effect = MetadataSourceError('fallback_unverified', ae, provider='ena')
+    monkeypatch.setattr(convert, 'Converter', lambda: Converter(services=deps))
+    assert convert.main([ae, '--out-type', 'magetab', '--out', str(tmp_path), '--progress', 'off',
+                         '--report-json', '-']) == 1
+    streams = capsys.readouterr()
+    assert not json.loads(streams.out)['items'][0]['artifacts']
+    assert 'no output produced' in streams.err and 'BioStudies denied access' in streams.err
+    assert 'could not recover' in streams.err and f'msc-convert {ae}.idf.txt' in streams.err
+
+
+def test_unmatched_linked_deposit_names_the_originals_and_reason_without_claiming_use(tmp_path, capsys, monkeypatch):
+    from meta_standards_converter.cli import convert
+    from unittest.mock import Mock
+    from meta_standards_converter.miniml import MINiMLCodec
+    ae, ena, project = MAPPINGS[0]
+    deps, _ = services(ae, ena, project)
+    _, other = services(*MAPPINGS[1])
+    deps['ae_source'].load = Mock(return_value=[MINiMLCodec().decode(other).package])
+    monkeypatch.setattr(convert, 'Converter', lambda: Converter(services=deps))
+    assert convert.main([ena, '--in-type', 'ena', '--out-type', 'magetab', '--out', str(tmp_path),
+                         '--no-peer-provider', '--no-expand-studies', '--progress', 'off', '--report-json', '-']) == 1
+    streams = capsys.readouterr()
+    assert 'could not match' in streams.err and ae in streams.err and ena in streams.err
+    assert 'MSC used the deposited IDF' not in streams.err
+    issues = json.loads(streams.out)['items'][0]['diagnostics']
+    assert any(d.get('archive_files', {}).get('reason') == 'study_identity_unresolved' for d in issues)
+
+
+def test_older_partial_evidence_with_no_accessions_still_exports(tmp_path):
+    _, data = services(*MAPPINGS[0])
+    data['extensions'] = {'insdc': {'version': '2.0', 'records': [
+        {'provider': 'ena', 'kind': 'source_fallback', 'metadata': {'complete': False}}]}}
+    source = tmp_path / 'old.json'
+    source.write_text(json.dumps(data))
+    item, = Converter().convert(source, out_type='magetab', outdir=tmp_path / 'out',
+        preparation=PreparationPolicy(enrichment='off', expand_studies=False)).items
+    assert (item.execution, item.validation, item.completeness) == ('succeeded', 'valid', 'partial')
+    warning = next(d for d in item.diagnostics if d.code == 'source_fallback')
+    assert not warning.archive_files and 'None' not in warning.message
