@@ -112,6 +112,29 @@ def test_scoped_rna_assessment_agrees_with_single_cell_idf():
     assert not any(d.curation.reason == 'ambiguous_experiment_type' for d in assess_curation(data, dataset_id='SRP1'))
 
 
+def test_bulk_and_single_cell_sample_titles_apply_to_their_own_experiments():
+    data = study({'experiment': 'SRX1', 'library_strategy': 'RNA-Seq', 'library_name': 'mRNAs'})
+    sample = data['sample'][0]
+    sample['title'] = 'bulk RNA sequencing'
+    single = deepcopy(sample)
+    single.update(iid='SRS2', title='single-cell RNA sequencing')
+    single['sra_run'][0].update(experiment='SRX2', run='SRR2', library_name='library 2')
+    data['sample'].append(single)
+    assert types(data) == ['RNA-seq of coding RNA', 'RNA-seq of coding RNA from single cells']
+    assert not any(d.curation.reason == 'ambiguous_experiment_type' for d in assess_curation(data, dataset_id='SRP1'))
+
+
+def test_legacy_descriptor_can_supply_the_library_strategy():
+    data = study({'experiment': 'SRX1'})
+    record = old_record('SRX1', 'example_mRNAs')
+    record['metadata']['children'][0]['children'][0]['children'].append({'tag': 'LIBRARY_STRATEGY', 'text': 'RNA-Seq'})
+    data['extensions'] = {'insdc': {'version': '2.0', 'records': [record]}}
+    assert types(data) == ['RNA-seq of coding RNA']
+    data['sample'][0]['sra_run'][0]['library_strategy'] = 'WGS'
+    assert not types(data)
+    assert any(d.curation.reason == 'ambiguous_experiment_type' for d in assess_curation(data, dataset_id='SRP1'))
+
+
 def test_array_expression_declaration_supplies_array_type():
     data = study()
     data['series']['type'] = [{'value': 'Expression profiling by array'}]

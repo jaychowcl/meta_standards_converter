@@ -10,6 +10,7 @@
 from collections import defaultdict
 import re
 
+from .technology import resolve_technology
 from ..miniml.archive_residuals import accession, child_text
 
 _STRATEGIES = {'wgs': 'DNA-seq', 'dna-seq': 'DNA-seq', 'chip-seq': 'ChIP-seq', 'rip-seq': 'RIP-seq',
@@ -21,6 +22,22 @@ _CODING = re.compile(r'(?<![a-z0-9])(?:mrnas?|messenger[ _-]+rnas?|coding[ _-]+r
 _TOTAL = re.compile(r'(?<![a-z0-9])total[ _-]*rnas?(?![a-z0-9])', re.I)
 
 
+def _retained_libraries(data):
+    """Read experiment-owned evidence from the descriptor retained by older packages."""
+    descriptors = defaultdict(lambda: defaultdict(set))
+    for record in data.get('extensions', {}).get('insdc', {}).get('records', []):
+        if (record.get('kind') != 'EXPERIMENT' or
+                str(record.get('provider', '')).casefold() not in {'sra', 'ena', 'ddbj', 'dra'}):
+            continue
+        node, owner = record.get('metadata') or {}, record.get('accession')
+        if owner and node.get('tag') == 'EXPERIMENT' and accession(node) in ('', None, owner):
+            for field in ('library_name', 'library_strategy', 'library_source'):
+                value = child_text(node, 'DESIGN/LIBRARY_DESCRIPTOR/' + field.upper())
+                if value:
+                    descriptors[owner][field].add(value)
+    return descriptors
+
+
 def _experiment_types(data, technology=None):
     series = data.get('series') or {}
     if not isinstance(series, dict):
@@ -29,18 +46,7 @@ def _experiment_types(data, technology=None):
                  and str(c.get('value') or '').strip()]
     if deposited:
         return list(dict.fromkeys(deposited)), []
-    # Older packages retained the original descriptor in residual XML.
-    names = defaultdict(set)
-    for record in data.get('extensions', {}).get('insdc', {}).get('records', []):
-        if (record.get('kind') != 'EXPERIMENT' or
-                str(record.get('provider', '')).casefold() not in {'sra', 'ena', 'ddbj', 'dra'}):
-            continue
-        node, owner = record.get('metadata') or {}, record.get('accession')
-        if owner and node.get('tag') == 'EXPERIMENT' and accession(node) in ('', None, owner):
-            name = child_text(node, 'DESIGN/LIBRARY_DESCRIPTOR/LIBRARY_NAME')
-            if name:
-                names[owner].add(name)
-
+    retained = _retained_libraries(data)
     libraries = {}
     for i, sample in enumerate(data.get('sample') or []):
         if not isinstance(sample, dict):
@@ -48,22 +54,40 @@ def _experiment_types(data, technology=None):
         for j, run in enumerate(sample.get('sra_run') or [sample]):
             path = f'/sample/{i}' if run is sample else f'/sample/{i}/sra_run/{j}'
             experiment = run.get('experiment')
-            owner = experiment or path
-            strategies, labels, sources, _ = libraries.setdefault(owner, (set(), set(), set(), path))
+            owner = experiment or run.get('run') or path
+            strategies, labels, preparations, _ = libraries.setdefault(owner, (set(), set(), set(), path))
+            descriptor = retained.get(experiment, {})
+            run_strategies = {s.casefold() for s in descriptor.get('library_strategy', ())}
             strategy = run.get('library_strategy')
             if not strategy and len(sample.get('sra_run') or ()) <= 1:
                 strategy = sample.get('library_strategy')
             if strategy:
-                strategies.add(strategy.strip().casefold())
+                run_strategies.add(strategy.strip().casefold())
+            strategies.update(run_strategies)
             if run.get('library_name'):
                 labels.add(run['library_name'])
-            if experiment:
-                labels.update(names.get(experiment, ()))
-            sources.add(str(run.get('library_source') or sample.get('library_source') or '').casefold())
+            labels.update(descriptor.get('library_name', ()))
+            if run_strategies & {'rna-seq', 'ncrna-seq', 'atac-seq'}:
+                scoped_run = dict(run)
+                for field, values in descriptor.items():
+                    if not scoped_run.get(field) and len(values) == 1:
+                        scoped_run[field] = next(iter(values))
+                decision = resolve_technology(sample, run=scoped_run, data=data)
+                if 'single_cell' in decision.handler:
+                    preparations.add('single')
+                elif decision.handler == 'spatial_sequencing':
+                    preparations.add('spatial')
+                elif decision.handler == 'bulk_sequencing' and decision.evidence:
+                    preparations.add('bulk')
+                elif any(d.code == 'ambiguous_technology' for d in decision.diagnostics):
+                    preparations.add('ambiguous')
 
     types, ambiguous = set(), []
-    for owner, (strategies, labels, sources, path) in libraries.items():
+    for owner, (strategies, labels, preparations, path) in libraries.items():
         if not strategies:
+            continue
+        if len(preparations) > 1 or 'ambiguous' in preparations:
+            ambiguous.append((owner, path))
             continue
         classes = set()
         for label in labels:
@@ -75,12 +99,7 @@ def _experiment_types(data, technology=None):
                 classes.add('total')
         if 'ncrna-seq' in strategies:
             classes.add('noncoding')
-        # Curation has no forced export handler. Use the same automatic decision
-        # as the IDF when the RNA class depends on the single-cell classification.
-        if technology is None and 'rna-seq' in strategies and not classes:
-            from .technology import detect_ae_technology
-            technology = detect_ae_technology(data)
-        single = 'single_cell' in (technology or '') or 'transcriptomic single cell' in sources
+        single = 'single' in preparations or (not preparations and 'single_cell' in (technology or ''))
         if len(strategies) == 1 and strategies <= {'rna-seq', 'ncrna-seq'}:
             if single and not classes:
                 classes.add('coding')
