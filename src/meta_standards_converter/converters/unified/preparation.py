@@ -60,6 +60,7 @@ class MetadataPreparation:
                     data = package.to_mapping()
                     self.available.update({key: data for key in _series_accessions(data.get("series", {}))})
         available_key = hashlib.sha256(json.dumps({k: v["series"] for k, v in self.available.items()}, sort_keys=True).encode()).hexdigest()
+        original_requests = {d.location: d for d in loaded.diagnostics if d.provider == 'biostudies'}
         groups = []
         for group in loaded.metadata.groups:
             packages = []
@@ -75,37 +76,65 @@ class MetadataPreparation:
                     emit("preparation_cache_hit", level="DEBUG", provider=provider)
                     prepared_result = self.cache[key]
                 prepared, records, diagnostics = prepared_result
+                fallback_records, fallback_diagnostics = self._fallback_history(package, original_requests)
                 prepared = _coverage(prepared, _active.get())
                 packages.append(prepared)
                 loaded.preparation.extend(dict(record, package_index=package_index, dataset_id=group.dataset_id)
-                                          for record in deepcopy(records))
-                loaded.diagnostics.extend(replace(d, dataset_id=group.dataset_id) for d in diagnostics)
+                                          for record in deepcopy([*fallback_records, *records]))
+                loaded.diagnostics.extend(replace(d, dataset_id=group.dataset_id) for d in [*fallback_diagnostics, *diagnostics])
                 loaded.diagnostics.extend(Diagnostic('source_partial', issue, 'preparation', 'warning', dataset_id=group.dataset_id) for issue in _coverage_issues(prepared))
             groups.append(replace(group, packages=tuple(packages)))
         loaded.metadata = replace(loaded.metadata, groups=tuple(groups))
         loaded.enrichment_applied = True
         return loaded
 
-    def _package(self, package, provider):
-        context = self.context
-        policy = context.preparation_policy
+    @staticmethod
+    def _fallback_history(package, original_requests):
+        """Describe this item's actual load separately from portable archive history."""
         records, diagnostics = [], []
         from meta_standards_converter.metadata.source_fallback import recorded
-        from meta_standards_converter.provider_issues import snapshot
+        from meta_standards_converter.sources.errors import MetadataSourceError
         for evidence in recorded(package):
-            records.append(dict(evidence, operation='source_fallback', status='partial', provider='ena'))
+            recovery = dict(evidence, operation='source_fallback', status='partial', provider='ena')
+            # Older packages stored the status of the original request on the fallback record.
+            legacy_status = recovery.pop('http_status', None)
+            original_status = recovery.get('original_http_status', legacy_status)
+            if type(original_status) is int and 100 <= original_status < 600:
+                recovery.update(original_provider='biostudies', original_http_status=original_status)
+            else:
+                original_status = None
+            records.append(recovery)
             requested, study = evidence.get('requested_accession'), evidence.get('study')
+            if not isinstance(requested, str):
+                requested = None
+            original = original_requests.get(requested)
+            reason = str(evidence.get('reason') or 'source_unavailable')
+            if original_status is not None and original is None and requested:
+                diagnostics.append(Diagnostic(reason if reason in MetadataSourceError.FALLBACK_CODES else 'source_partial',
+                    f'The saved record reports that BioStudies could not supply the originals for {requested} (HTTP {original_status}).',
+                    'load', 'warning', provider='biostudies', operation='recorded_source_fallback',
+                    location=requested, http_status=original_status))
             files = None
             message = 'The saved study records a partial ENA recovery. Check the original ArrayExpress IDF and SDRF.'
             if isinstance(requested, str) and isinstance(study, str) and requested and study:
                 files = {'arrayexpress_accession': requested, 'ena_study': study, 'outcome': 'recovered',
-                         'reason': str(evidence.get('reason') or 'source_unavailable')}
+                         'reason': reason}
                 message = f'{requested}: loaded verified ENA study {study}. The original ArrayExpress IDF and SDRF were unavailable.'
+                if original is None:
+                    files['evidence_origin'] = 'saved'
+                    message = f'The saved package for {requested} records recovery from ENA study {study}.'
             diagnostics.append(Diagnostic('source_fallback', message,
                 'load', 'warning', provider='ena', operation='source_fallback', location=requested,
-                http_status=evidence.get('http_status'), archive_files=files,
-                correlation_id=next((issue.error.correlation_id for issue, _ in snapshot().values()
-                    if issue.error.provider == 'biostudies' and issue.error.location == requested), None)))
+                archive_files=files, correlation_id=original.correlation_id if original else None))
+            emit("preparation_outcome", level="DEBUG", **recovery)
+            count("preparation_partial")
+        return records, diagnostics
+
+    def _package(self, package, provider):
+        context = self.context
+        policy = context.preparation_policy
+        records, diagnostics = [], []
+        from meta_standards_converter.provider_issues import snapshot
         ids = study_ids(package)
         identity = package.to_mapping().get("series", {}).get("iid") or (ids[0] if ids else "input")
 

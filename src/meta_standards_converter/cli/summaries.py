@@ -30,10 +30,17 @@ class _Groups:
         self.curation = OrderedDict()
         self.fields = OrderedDict()
         self.archive = {}
+        self.verifications = {}
         self.explained_causes = set()
 
     def add(self, diagnostic):
         d = dict(diagnostic)
+        if d.get('archive_verification'):
+            self.verifications[d['location']] = d['archive_verification']
+            if d['code'] == 'ena_mapping_verified' and not self.verbose:
+                return
+        if d.get('operation') == 'recorded_source_fallback' and not self.verbose:
+            return
         files = d.get('archive_files')
         if files:
             if d.get('correlation_id'):
@@ -105,7 +112,10 @@ class _Groups:
                 yield f'  MSC used the deposited IDF and SDRF for {ae}.'
                 continue
             reason = reasons.get(files.get('reason'), 'MSC could not retrieve the original files')
-            yield f'  {reason} for {ae}.'
+            if files.get('evidence_origin') == 'saved':
+                yield f'  The saved package records why the originals were unavailable. {reason} for {ae}.'
+            else:
+                yield f'  {reason} for {ae}.'
             if files['outcome'] == 'unavailable':
                 yield '  MSC could not recover the study from ENA.'
             elif files['outcome'] in {'linked_unavailable', 'recovered'}:
@@ -114,6 +124,18 @@ class _Groups:
                 yield '  The sample annotations and protocol descriptions from ArrayExpress may be incomplete.'
             elif files.get('reason') == 'provider_response_invalid':
                 yield '  Try the archive again later, or use a local copy of the deposited files.'
+            if verification := self.verifications.get(ae):
+                rows = ' then '.join(f"{n} {'row' if n == 1 else 'rows'}" for n in verification['search_rows'])
+                candidates, verified = verification['exact_candidates'], verification['verified_studies']
+                yield (f"  ENA's alias search for {ae} returned {rows}. "
+                       f"Of {candidates} exact {'candidate' if candidates == 1 else 'candidates'}, "
+                       f"{verified} {'was' if verified == 1 else 'were'} publicly linked back to {ae}.")
+                reasons = {'no_search_results': 'The archive returned no search results',
+                           'alias_mismatch': 'The study alias differed', 'not_public': 'The record did not confirm public access',
+                           'missing_backlink': 'The record had no link back to the ArrayExpress study',
+                           'identity_mismatch': 'The record did not establish a unique matching study identity'}
+                for reason in verification['reasons']:
+                    yield '  ' + reasons[reason] + '.'
             stem = ae if re.fullmatch(r'E-[A-Z]+-[0-9]+', ae) else 'study'
             yield '  With the original files in the current folder, run'
             yield f'    msc-convert {stem}.idf.txt --in-type magetab --sdrf-source {stem}.sdrf.txt --out-type magetab --out recovered'

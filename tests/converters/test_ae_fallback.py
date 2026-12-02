@@ -155,6 +155,21 @@ def test_fallback_uses_shared_http_budget_and_resource_profile(tmp_path):
     assert 'retrieval_budget_exhausted' in {d.code for d in result.items[0].diagnostics}
 
 
+def test_empty_alias_retry_obeys_remaining_request_budget(tmp_path):
+    from tests.support.ae import fetcher, response
+    from meta_standards_converter.sources.metadata import MAGETabMetadataSource, NativeMetadataSource
+    from meta_standards_converter.sources.ena import ENASource
+    from meta_standards_converter.sources.archive_support import ArchiveHTTP
+    def reply(url, kwargs):
+        return response({'errorMessage': 'Study not accessible'}, 403) if '/biostudies/' in url else response([])
+    ae, calls = fetcher(tmp_path, reply)
+    ena = NativeMetadataSource('ena', source=ENASource(http=ArchiveHTTP('ena', requester=ae.requester)))
+    item = Converter(services={'ae_source': MAGETabMetadataSource(fetcher=ae), 'ena_source': ena}).convert(
+        MAPPINGS[0][0], out_type='json', runtime=RuntimeOptions(metadata_max_requests=2)).items[0]
+    assert item.execution == 'failed' and len(calls) == 2
+    assert any(d.code == 'retrieval_budget_exhausted' for d in item.diagnostics)
+
+
 @pytest.mark.parametrize('error', [ValueError('bad parse'), RuntimeError('validation')])
 def test_parsing_errors_never_fall_back(error):
     deps, _ = services(*MAPPINGS[0])
@@ -198,9 +213,12 @@ def test_curator_can_locate_partial_files_understand_loss_and_import_originals(a
     events = [json.loads(line) for line in logfile.read_text().splitlines()]
     outcome = next(d for d in item['diagnostics'] if d.get('archive_files', {}).get('ena_study') == ena)
     assert outcome['archive_files']['arrayexpress_accession'] == ae
-    assert outcome['http_status'] == 403 and outcome['archive_files']['reason'] == 'source_inaccessible'
-    assert any(e['attributes'].get('archive_files') == outcome['archive_files']
-               and e['attributes'].get('http_status') == 403 for e in events)
+    assert outcome['archive_files']['reason'] == 'source_inaccessible'
+    assert any(e['attributes'].get('archive_files') == outcome['archive_files'] for e in events)
+    assert any(d.get('provider') == 'biostudies' and d.get('http_status') == 403 for d in item['diagnostics'])
+    assert all(d.get('provider') != 'ena' or d.get('http_status') != 403 for d in item['diagnostics'])
+    assert all(e['attributes'].get('http_status') != 403 or e['attributes'].get('provider') != 'ena'
+               for e in events)
     if not verbose:
         lead = streams.err.split('Technical details for support')[0]
         assert 'could not finish linked metadata' not in lead
@@ -244,6 +262,59 @@ def test_failed_ena_recovery_gives_a_local_import_without_claiming_files_were_wr
     assert not json.loads(streams.out)['items'][0]['artifacts']
     assert 'no output produced' in streams.err and 'BioStudies denied access' in streams.err
     assert 'could not recover' in streams.err and f'msc-convert {ae}.idf.txt' in streams.err
+    report = json.loads(streams.out)['items'][0]['diagnostics']
+    assert all(d.get('provider') != 'ena' or 'http_status' not in d for d in report)
+
+
+def test_ena_failure_keeps_its_own_http_status():
+    ae, _, _ = MAPPINGS[0]
+    deps, _ = services(*MAPPINGS[0])
+    deps['ena_source'].resolve_arrayexpress.side_effect = MetadataSourceError(
+        'provider_response_invalid', ae, provider='ena', http_status=503)
+    item = Converter(services=deps).convert(ae, out_type='json').items[0]
+    assert item.execution == 'failed'
+    assert {(d.provider, d.http_status) for d in item.diagnostics if d.http_status} == {
+        ('biostudies', 403), ('ena', 503)}
+
+
+def test_empty_alias_discovery_is_explained_in_terminal_report_and_log(tmp_path, capsys, monkeypatch):
+    from meta_standards_converter.cli import convert
+    from meta_standards_converter.sources.ena import ENASource
+    from unittest.mock import Mock
+    ae, _, _ = MAPPINGS[1]
+    deps, _ = services(*MAPPINGS[1])
+    source = ENASource(http=Mock())
+    source.search = Mock(return_value=[])
+    deps['ena_source'].resolve_arrayexpress = source.resolve_arrayexpress
+    monkeypatch.setattr(convert, 'Converter', lambda: Converter(services=deps))
+    log = tmp_path / 'log.jsonl'
+    assert convert.main([ae, '--out-type', 'magetab', '--out', str(tmp_path), '--progress', 'off',
+                         '--report-json', '-', '--log-file', str(log), '--log-format', 'jsonl']) == 1
+    streams = capsys.readouterr()
+    assert '0 rows then 0 rows' in streams.err and 'no output produced' in streams.err
+    report = json.loads(streams.out)['items'][0]['diagnostics']
+    detail, = [d['archive_verification'] for d in report if d.get('archive_verification')]
+    assert detail == {'search_rows': [0, 0], 'exact_candidates': 0,
+                      'verified_studies': 0, 'reasons': {'no_search_results': 1}}
+    assert any(json.loads(s)['attributes'].get('archive_verification') == detail for s in log.read_text().splitlines())
+
+
+def test_older_saved_fallback_status_belongs_to_original_archive(tmp_path):
+    ae, ena, _ = MAPPINGS[0]
+    _, data = services(*MAPPINGS[0])
+    data['extensions'] = {'insdc': {'version': '1.0', 'records': [
+        {'provider': 'ena', 'kind': 'source_fallback', 'accession': ae, 'metadata': {
+            'requested_accession': ae, 'source': 'ena', 'study': ena,
+            'reason': 'source_inaccessible', 'http_status': 403, 'complete': False}}]}}
+    path = tmp_path / 'legacy.json'
+    path.write_text(json.dumps(data))
+    item = Converter().convert(path, out_type='magetab',
+        preparation=PreparationPolicy(enrichment='off', expand_studies=False)).items[0]
+    assert (item.execution, item.completeness) == ('succeeded', 'partial')
+    denial, = [d for d in item.diagnostics if d.http_status == 403]
+    assert denial.provider == 'biostudies' and denial.location == ae
+    assert 'saved' in denial.message.casefold()
+    assert any(d.provider == 'ena' and d.code == 'source_fallback' and d.http_status is None for d in item.diagnostics)
 
 
 def test_unmatched_linked_deposit_names_the_originals_and_reason_without_claiming_use(tmp_path, capsys, monkeypatch):

@@ -210,6 +210,11 @@ class InputHandler:
             loaded.metadata = replace(loaded.metadata, groups=tuple(groups))
             loaded.content_id = canonical_identity(loaded.metadata)
             loaded.diagnostics.insert(0, original_diagnostic)
+            if verification := getattr(mapping, 'verification', None):
+                loaded.diagnostics.append(Diagnostic('ena_mapping_verified',
+                    f'ENA confirms that public study {mapping.study} links back to {token}.',
+                    'load', 'info', provider='ena', operation='source_fallback_verification',
+                    location=token, archive_verification=verification))
             return loaded
         except Exception as error:
             # Keep the original condition and the independent fallback failure.
@@ -217,10 +222,13 @@ class InputHandler:
             files = {'arrayexpress_accession': token, 'outcome': 'unavailable', 'reason': original.code}
             if mapping is not None:
                 files['ena_study'] = mapping.study
+            cause = diagnose(error, stage='load', provider='ena', location=token)
             error._msc_source_diagnostics = [original_diagnostic, Diagnostic(
                 'fallback_failed', 'MSC could not recover the study from ENA.', 'load', provider='ena',
-                operation='source_fallback', location=token, http_status=original.http_status,
-                correlation_id=original_diagnostic.correlation_id, archive_files=files)]
+                operation='source_fallback', location=token,
+                http_status=cause.http_status if cause.provider == 'ena' else None,
+                correlation_id=cause.correlation_id, archive_files=files,
+                archive_verification=getattr(error, 'verification', None) or getattr(mapping, 'verification', None))]
             raise
 
     def _native(self, token, provider, context, **options):

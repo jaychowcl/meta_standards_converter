@@ -17,7 +17,7 @@ def annotate(package, requested, mapping, reason, *, http_status=None):
                 'project': mapping.project, 'evidence': list(mapping.evidence),
                 'reason': reason, 'complete': False}
     if http_status is not None:
-        evidence['http_status'] = http_status
+        evidence.update(original_provider='biostudies', original_http_status=http_status)
     records = data.setdefault('extensions', {}).setdefault('insdc', {'version': '1.0', 'records': []})['records']
     records.append({'provider': 'ena', 'kind': 'source_fallback', 'accession': requested, 'metadata': evidence})
     data['series'].setdefault('comments', []).append({

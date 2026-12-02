@@ -7,7 +7,8 @@
 # https://www.ebi.ac.uk/about/teams/functional-genomics/
 # =============================================================================
 """Verify public ENA evidence before substituting an unavailable AE source."""
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 import re
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
@@ -21,6 +22,7 @@ class VerifiedENAStudy:
     study: str
     project: str | None
     evidence: tuple[str, ...]
+    verification: dict = field(default_factory=dict, compare=False)
 
 
 def _identifiers(node):
@@ -66,11 +68,19 @@ def resolve_arrayexpress(source, accession):
     """
     if not re.fullmatch(r'E-[A-Z]+-\d+', accession):
         raise MetadataSourceError('fallback_unverified', accession, provider='ena')
-    rows = _response(lambda: source.search('study', f'study_alias="{accession}"',
-                         'study_accession,secondary_study_accession,study_alias'), accession)
-    if not isinstance(rows, list):
-        raise MetadataSourceError('provider_response_invalid', accession, provider='ena')
+    counts = []
+    for _ in range(2):
+        rows = _response(lambda: source.search('study', f'study_alias="{accession}"',
+                             'study_accession,secondary_study_accession,study_alias'), accession)
+        if not isinstance(rows, list):
+            raise MetadataSourceError('provider_response_invalid', accession, provider='ena')
+        counts.append(len(rows))
+        if rows:
+            break
     candidates = set()
+    reasons = Counter()
+    if not rows:
+        reasons['no_search_results'] = 1
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get('study_alias'), str):
             raise MetadataSourceError('provider_response_invalid', accession, provider='ena')
@@ -79,7 +89,9 @@ def resolve_arrayexpress(source, accession):
             raise MetadataSourceError('provider_response_invalid', accession, provider='ena')
         if row.get('study_alias') == accession:
             candidates.add(identity)
-    verified = []
+        else:
+            reasons['alias_mismatch'] += 1
+    verified = {}
     seen = set()
     for candidate in sorted(candidates):
         if candidate in seen:
@@ -87,23 +99,34 @@ def resolve_arrayexpress(source, accession):
         root = _response(lambda: source.xml([candidate]), accession)
         if not ET.iselement(root) or root.tag not in {'PROJECT', 'PROJECT_SET', 'STUDY', 'STUDY_SET'}:
             raise MetadataSourceError('provider_response_invalid', accession, provider='ena')
-        for node in root.iter():
-            if node.tag not in {'PROJECT', 'STUDY'}:
-                continue
+        nodes = [node for node in (list(root) if root.tag.endswith('_SET') else [root])
+                 if node.tag in {'PROJECT', 'STUDY'} and candidate in _identifiers(node)]
+        if not nodes:
+            reasons['identity_mismatch'] += 1
+        for node in nodes:
             ids = _identifiers(node)
-            if candidate not in ids:
-                continue
             status = [a.findtext('VALUE', '').casefold() for a in node.findall(f'{node.tag}_ATTRIBUTES/{node.tag}_ATTRIBUTE')
                       if a.findtext('TAG') == 'ENA-STATUS']
             evidence = tuple(sorted(set(_links(node, accession))))
             studies = sorted(a for a in ids if re.fullmatch(r'[SED]RP\d+', a))
             projects = sorted(a for a in ids if a.startswith('PRJ'))
-            if status != ['public'] or not evidence or len(studies) != 1 or len(projects) > 1:
+            if status != ['public']:
+                reasons['not_public'] += 1
+                continue
+            if not evidence:
+                reasons['missing_backlink'] += 1
+                continue
+            if len(studies) != 1 or len(projects) > 1:
+                reasons['identity_mismatch'] += 1
                 continue
             seen.update(ids)
-            match = VerifiedENAStudy(studies[0], projects[0] if projects else None, evidence)
-            if match not in verified:
-                verified.append(match)
+            key = (studies[0], projects[0] if projects else None)
+            verified.setdefault(key, set()).update(evidence)
+    detail = {'search_rows': counts, 'exact_candidates': len(candidates),
+              'verified_studies': len(verified), 'reasons': dict(reasons)}
     if len(verified) != 1:
-        raise MetadataSourceError('fallback_ambiguous' if verified else 'fallback_unverified', accession, provider='ena')
-    return verified[0]
+        error = MetadataSourceError('fallback_ambiguous' if verified else 'fallback_unverified', accession, provider='ena')
+        error.verification = detail
+        raise error
+    (study, project), links = next(iter(verified.items()))
+    return VerifiedENAStudy(study, project, tuple(sorted(links)), detail)

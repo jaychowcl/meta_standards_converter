@@ -68,6 +68,7 @@ class Diagnostic:
     validation_detail: dict[str, Any] | None = None
     package_index: int | None = None
     archive_files: dict[str, str] | None = None
+    archive_verification: dict[str, Any] | None = None
 
     def to_dict(self):
         from meta_standards_converter.diagnostics import enrich

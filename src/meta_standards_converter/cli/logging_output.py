@@ -220,7 +220,7 @@ class ConsoleHandler(logging.Handler):
         if kind == 'diagnostic':
             if attrs.get('correlation_id') and record.levelno >= logging.WARNING:
                 self.support.add(attrs | {'stage': event['stage']}, source=attrs.get('source'))
-            if record.levelno < self.threshold and not attrs.get('archive_files'):
+            if record.levelno < self.threshold and not (attrs.get('archive_files') or attrs.get('archive_verification')):
                 return
             self.pending.setdefault(key, _Groups(verbose=self.threshold <= logging.INFO,
                 detailed=self.threshold <= logging.DEBUG)).add(

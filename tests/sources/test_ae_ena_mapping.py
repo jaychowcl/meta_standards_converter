@@ -75,6 +75,36 @@ def test_two_distinct_verified_studies_are_ambiguous():
     with pytest.raises(ValueError) as caught:
         service.resolve_arrayexpress(ae)
     assert caught.value.code == 'fallback_ambiguous'
+    assert caught.value.verification['verified_studies'] == 2
+    assert service.search.call_count == 1
+
+
+def test_empty_alias_search_repeats_once_and_still_verifies_the_backlink():
+    ae, study, primary = MAPPINGS[1]
+    service = source(ae, study, primary)
+    service.search.side_effect = [[], service.search.return_value]
+    mapping = service.resolve_arrayexpress(ae)
+    assert mapping.study == study
+    assert mapping.verification['search_rows'] == [0, 1]
+    assert mapping.verification['verified_studies'] == 1
+    service.xml.assert_called_once_with([primary])
+
+
+@pytest.mark.parametrize('rows,options,counts,reason', [
+    ([], {}, [0, 0], 'no_search_results'),
+    (None, {'public': False}, [1], 'not_public'),
+    (None, {'link': False}, [1], 'missing_backlink'),
+    ([{'study_alias': 'different', 'study_accession': 'ERP123'}], {}, [1], 'alias_mismatch'),
+])
+def test_unverified_search_explains_empty_or_rejected_candidates(rows, options, counts, reason):
+    service = source(*MAPPINGS[0], **options)
+    if rows is not None:
+        service.search.return_value = rows
+    with pytest.raises(ValueError) as caught:
+        service.resolve_arrayexpress(MAPPINGS[0][0])
+    assert caught.value.verification['search_rows'] == counts
+    assert reason in caught.value.verification['reasons']
+    assert service.search.call_count == len(counts)
 
 
 @pytest.mark.parametrize('rows', [{}, [None], [{'study_alias': MAPPINGS[0][0]}]])
@@ -84,6 +114,7 @@ def test_malformed_discovery_is_not_absence(rows):
     with pytest.raises(ValueError) as caught:
         service.resolve_arrayexpress(MAPPINGS[0][0])
     assert caught.value.code == 'provider_response_invalid'
+    service.search.assert_called_once()
 
 
 def test_link_from_nested_record_does_not_verify_parent():
