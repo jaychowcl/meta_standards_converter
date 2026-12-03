@@ -120,3 +120,25 @@ def test_consume_supports_injected_get_returning_an_unread_response(monkeypatch)
     consumer = Mock(return_value=response.content)
     assert requester.consume('https://example.test', consumer) == b'recorded XML'
     consumer.assert_called_once_with(response)
+
+
+def test_slow_gate_sync_does_not_spend_next_requests_spacing(tmp_path,monkeypatch):
+    from meta_standards_converter.helpers.request_helper import HostRequestGate
+
+    gate=HostRequestGate(directory=tmp_path)
+    now=[1200.0]
+    def advance(seconds):
+        now[0]+=seconds
+    write=gate._write_state
+    def slow_disk(handle,state,**options):
+        write(handle,state,**options)
+        if options.get('durable',True):
+            advance(0.08)
+    monkeypatch.setattr(gate,'_write_state',slow_disk)
+    elapsed=[]
+    for _ in range(2):
+        gate.wait('ncbi_eutils',min_interval_seconds=0.5,sleep=advance,clock=lambda:now[0])
+        elapsed.append(now[0])
+        # Only the first caller experiences a slow disk.
+        monkeypatch.setattr(gate,'_write_state',write)
+    assert elapsed[1]-elapsed[0]>=0.5

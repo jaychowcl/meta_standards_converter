@@ -185,6 +185,12 @@ class HostRequestGate:
                 if not delay:
                     state["next_start_at"] = now + interval
                     self._write_state(handle, state)
+                    # Other callers must space from this grant. A slow disk sync can
+                    # consume the entire interval before the transport gets control.
+                    granted_at = float(clock())
+                    if interval and granted_at > now:
+                        state["next_start_at"] = granted_at + interval
+                        self._write_state(handle, state, durable=False)
                     return waited
             # Other callers can record Retry-After while we wait. Recheck all clocks
             # under the file lock before granting this start.
@@ -319,7 +325,7 @@ class HostRequestGate:
         return value
 
     @staticmethod
-    def _write_state(handle, state: dict[str, Any]) -> None:
+    def _write_state(handle, state: dict[str, Any], *, durable: bool = True) -> None:
         encoded = json.dumps(
             {
                 "contract_version": HostRequestGate.CONTRACT_VERSION,
@@ -333,7 +339,8 @@ class HostRequestGate:
         handle.truncate()
         handle.write(encoded)
         handle.flush()
-        os.fsync(handle.fileno())
+        if durable:
+            os.fsync(handle.fileno())
 
 
 class _LockedGateState:
