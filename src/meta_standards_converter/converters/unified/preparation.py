@@ -294,9 +294,18 @@ class MetadataPreparation:
         result = service.enrich_selected(package, publications=True, run_metadata=runs, session=self.context.session)
         issues = list(getattr(service, "publication_issues", ()))
         outcomes = getattr(service, 'publication_outcomes', ())
-        if isinstance(outcomes, (list, tuple)):
+        if isinstance(outcomes, (list, tuple)) and outcomes:
+            from meta_standards_converter.metadata.collection_evidence import citation_missing
+            citations = ([pub.to_mapping() for pub in result.series.pubmed_publications]
+                         if hasattr(result, 'series') else result.get('series', {}).get('pubmed_publication') or [])
             for outcome in outcomes:
-                records.append(dict(outcome, operation='publication_lookup', dataset=identity, provider='pubmed'))
+                facts = dict(outcome, operation='publication_lookup', dataset=identity, provider='pubmed')
+                if outcome['identifier_kind'] == 'pubmed_id':
+                    owners = [(i, c) for i, c in enumerate(citations)
+                              if str(c.get('pubmed_id')) == str(outcome['identifier'])]
+                    facts['owner_paths'] = [f'/series/pubmed_publication/{i}' for i, _ in owners]
+                    facts['missing_fields'] = sorted({k for _, c in owners or [(None, {})] for k in citation_missing(c)})
+                records.append(facts)
                 if outcome['status'] in {'failed', 'empty'}:
                     message = outcome['message']
                     issues = [issue for issue in issues if issue != message]

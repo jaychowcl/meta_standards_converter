@@ -26,7 +26,7 @@ def _study(packages, accession):
 
 def _sample(package, owner, identifier):
     matches = [s for s in package.get('sample', ()) if s.get('iid') == owner and
-               (identifier in (s.get('sra_accession') or ()) or any(
+               (identifier in (s.get('sra_accession') or ()) or any(r.get('run') == identifier for r in s.get('sra_run') or ()) or any(
                 r.get('type','').lower() == 'sra' and identifier in re.findall(r'[SED]R[AXPSR]\d+', str(r.get('target','')))
                 for r in s.get('relation') or ()))]
     return matches[0] if len(matches) == 1 else None
