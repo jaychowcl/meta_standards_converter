@@ -945,7 +945,7 @@ directory; input-manifest paths retain the existing manifest-relative semantics.
 <a id="unified-cli-guide"></a>
 ### Curator guide
 
-The [curator guide](curators-guide.md) and [Word handout](curators-guide.docx) cover installation, one conversion command and the files it produces.
+The [curator guide](curators-guide.md) and [Word handout](curators-guide.docx) cover installation, updates, one conversion command and the files it produces.
 The [curator reference](curators-reference.md) covers warnings, missing information, archive-specific examples and platform selection.
 See the [complete CLI reference](#unified-cli) for flags and the [unified API](#unified-converter) for Python calls.
 

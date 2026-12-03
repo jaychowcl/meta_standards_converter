@@ -18,12 +18,23 @@ Created by [jaychowcl](https://github.com/jaychowcl) at the [Saez-Rodriguez Grou
 
 ## Install once
 
-Already installed MSC? Go straight to **Convert a study**. For a first installation, open a terminal with Conda and run these three lines in order.
+For a first installation, open a terminal with Conda and run these three lines in order.
 
 ```sh
-conda create -n msconverter -c conda-forge python=3.12 pip
+conda create -n msconverter -c conda-forge python=3.12 pip git
 conda activate msconverter
 pip install "git+https://github.com/jaychowcl/meta_standards_converter.git"
+```
+
+<a id="update-an-existing-installation"></a>
+
+## Update an existing installation
+
+If you already have MSC installed, run these two lines to get the latest fixes. Then continue to **Convert a study**.
+
+```sh
+conda activate msconverter
+python -m pip install --force-reinstall "git+https://github.com/jaychowcl/meta_standards_converter.git@main"
 ```
 
 <a id="converting-to-mage-tab"></a>

@@ -467,13 +467,24 @@ class DocsIndexTests(unittest.TestCase):
         self.assertIn("curators-guide.md", pointer)
         self.assertNotIn("msc-convert GSE", pointer)
         for bookmark in (
-            "guide-to-meta_standards_converter", "installation", "converting-to-mage-tab",
+            "guide-to-meta_standards_converter", "installation", "update-an-existing-installation", "converting-to-mage-tab",
             "main-options", "enrichment-presets", "magetab-curator-view", "choosing-the-sdrf-view",
             "curation-warnings", "finding-metadata-that-needs-curation", "forcing-a-platform",
             "additional-options", "reading-conversion-results",
         ):
             self.assertIn(f'<a id="{bookmark}"></a>', guide)
         self.assertIn('pip install "git+https://github.com/jaychowcl/meta_standards_converter.git"', guide)
+        install, update_heading, remaining = guide.partition("## Update an existing installation\n")
+        self.assertTrue(update_heading, "Missing upgrade section in the curator guide")
+        update, convert_heading, _ = remaining.partition("## Convert a study\n")
+        self.assertTrue(convert_heading, "The upgrade steps should come before 'Convert a study'")
+        self.assertIn("conda create -n msconverter -c conda-forge python=3.12 pip git\n", install)
+        self.assertIn(
+            'conda activate msconverter\n'
+            'python -m pip install --force-reinstall '
+            '"git+https://github.com/jaychowcl/meta_standards_converter.git@main"\n',
+            update,
+        )
         self.assertIn("curators-reference.md", guide)
         self.assertIn("the files it saved", guide)
         self.assertIn("technical details at the end", guide)

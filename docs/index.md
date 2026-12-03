@@ -15,7 +15,7 @@ canonical handoff by stable anchor, purpose and search keywords.
 
 ## Curator guide
 
-Install MSC, convert a study and open its IDF and SDRF with the [short curator guide](curators-guide.md) or [Word handout](curators-guide.docx).
+Install or update MSC, convert a study and open its IDF and SDRF with the [short curator guide](curators-guide.md) or [Word handout](curators-guide.docx).
 For warnings, missing information, archive-specific examples and platform selection, use the [curator reference](curators-reference.md).
 
 ## Canonical routes
@@ -44,8 +44,8 @@ For warnings, missing information, archive-specific examples and platform select
 - id: unified-cli-guide
   title: Curator guide
   anchor: unified-cli-guide
-  purpose: Short Markdown and Word guides for converting a study, with a reference for warnings, archive examples and platform selection.
-  keywords: msc-convert, installation, GEO, ArrayExpress, SRA, ENA, DDBJ, MAGETAB, platform-handler, magetab-view, curator SDRF, FASTQ inventory, AEExperimentType, original IDF and SDRF, ENA fallback
+  purpose: Short Markdown and Word guides for installing or updating MSC and converting a study, with a reference for warnings, archive examples and platform selection.
+  keywords: msc-convert, installation, upgrade, GEO, ArrayExpress, SRA, ENA, DDBJ, MAGETAB, platform-handler, magetab-view, curator SDRF, FASTQ inventory, AEExperimentType, original IDF and SDRF, ENA fallback
   link: [Open section](codebase.md#unified-cli-guide); [Choosing the SDRF view](curators-reference.md#magetab-curator-view)
 
 - id: unified-converter

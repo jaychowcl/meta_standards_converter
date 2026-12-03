@@ -8,11 +8,12 @@ Convert biological study metadata among GEO MINiML, JSON, MAGE-TAB, sample table
 
 MSC requires Python 3.12 or newer. Create a Conda environment and install MSC:
 
-1. `conda create -n msconverter -c conda-forge python=3.12 pip`
+1. `conda create -n msconverter -c conda-forge python=3.12 pip git`
 2. `conda activate msconverter`
 3. `pip install "git+https://github.com/jaychowcl/meta_standards_converter.git"`
 
 Activate the environment with `conda activate msconverter` in each new terminal.
+For the latest fixes, follow the [steps to update an existing installation](docs/curators-guide.md#update-an-existing-installation).
 
 ## Quickstart
 
