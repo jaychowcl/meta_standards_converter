@@ -11,6 +11,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Protocol, Sequence
 from meta_standards_converter.expression.assets import Asset
+from .errors import AnnDataProjectionError
 
 logger = logging.getLogger(__name__)
 
@@ -37,14 +38,6 @@ class AnnDataMetadataProjection:
     obs_drops: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
     errors: tuple[str, ...] = ()
-
-
-class AnnDataProjectionError(ValueError):
-    """Raised when an AnnData projector reports invalid projected metadata."""
-
-    def __init__(self, errors: Sequence[str]):
-        self.errors = tuple(str(error) for error in errors)
-        super().__init__("; ".join(self.errors))
 
 
 class AnnDataMetadataProjector(Protocol):

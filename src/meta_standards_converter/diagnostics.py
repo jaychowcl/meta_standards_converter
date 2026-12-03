@@ -143,7 +143,7 @@ def _classify(error, stage):
     from .magetab.validation import MAGETabValidationError
     from .magetab.semantics import MAGETabModelError
     from .metadata.projection.tabular import TabularProjectionError
-    from .metadata.projection.anndata import AnnDataProjectionError
+    from .metadata.projection.errors import AnnDataProjectionError
     from .retrieval import RetrievalSecurityError, RetrievalSizeError, CacheIntegrityError
     from .xml_safety import UnsafeXMLDocumentError, XMLSizeLimitError
     import requests

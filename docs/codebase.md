@@ -1034,8 +1034,8 @@ their existing meanings. `preparation` is a full replacement policy, not a merge
 {
   "schema_version": "2.0",
   "inputs": [
-    {"id": "geo", "sources": "GSE234602", "preparation": {"enrichment": "curators", "expand_studies": false}},
-    {"id": "saved", "sources": "study.json", "preparation": {"enrichment": "off", "expand_studies": false},
+    {"id": "geo", "sources": ["GSE234602"], "preparation": {"enrichment": "curators", "expand_studies": false}},
+    {"id": "saved", "sources": ["study.json"], "preparation": {"enrichment": "off", "expand_studies": false},
      "output_options": {"platform_handler": "generic"}}
   ]
 }
@@ -2320,10 +2320,29 @@ canonical sample fields, and modality scientifically consistent across
 delimited and AnnData outputs without coupling either exporter to the other.
 
 
+<a id="production-metadata-service"></a>
+## Production metadata service
+
+One Linux amd64 image serves the versioned HTTP API by default and runs the metadata-only CLI on demand. The build installs a filtered distribution with four output formats and records the source revision. HTTP submissions use a private workspace, SQLite queue and a bounded worker process. Both interfaces enter the unified converter. The worker publishes the structured outcome, receipt-aware artifact inventory and ZIP after conversion.
+
+[Production workflows, image commands and option crosswalk](production-workflows.md) · [UI integration, wire contract and result examples](production-ui-spec.md) · [HTTP implementation](../src/meta_standards_converter/production/api.py) · [Release acceptance](../scripts/verify_production_image.py)
+
+- `meta_standards_converter.artifact_bundle.publish_bundle` — Publishes one verified artifact generation and its compatibility filenames.
+- `meta_standards_converter.distribution.metadata_distribution` — Detects a runtime packaged with only metadata routes.
+- `meta_standards_converter.metadata.projection.errors.AnnDataProjectionError` — Shared projection error identity, also available from its original expression interface.
+- `meta_standards_converter.sources.magetab.uploaded_magetab_files`, `meta_standards_converter.sources.magetab.checked_local_path` — Confine local companion file resolution to the submitted workspace during a public job.
+- `meta_standards_converter.production.contracts.Limits`, `meta_standards_converter.production.contracts.capabilities` — Publish the installed converter capabilities and the configured job limits.
+- `meta_standards_converter.production.contracts.Contract`, `meta_standards_converter.production.contracts.Preparation`, `meta_standards_converter.production.contracts.ReaderOptions`, `meta_standards_converter.production.contracts.Input`, `meta_standards_converter.production.contracts.Manifest`, `meta_standards_converter.production.contracts.Submission` — Validate the typed request, ordered input bindings, and v2 manifest before queueing.
+- `meta_standards_converter.production.contracts.relative_name`, `meta_standards_converter.production.contracts.upload_path`, `meta_standards_converter.production.contracts.read_small_json`, `meta_standards_converter.production.contracts.reader`, `meta_standards_converter.production.contracts.source`, `meta_standards_converter.production.contracts.companion`, `meta_standards_converter.production.contracts.output_options`, `meta_standards_converter.production.contracts.bind_submission` — Resolve job-local files, approved provider sources, MAGE-TAB companions, and format-specific settings into converter inputs.
+- `meta_standards_converter.production.worker.JobProgress`, `meta_standards_converter.production.worker.portable`, `meta_standards_converter.production.worker.write_json`, `meta_standards_converter.production.worker.publish`, `meta_standards_converter.production.worker.run` — Record safe progress, translate artifact references, and commit the report and download bundle before finishing the job.
+- `meta_standards_converter.production.store.QueueFull`, `meta_standards_converter.production.store.JobStore`, `meta_standards_converter.production.store.read_result` — Persist queue transitions, enforce job access and retention, and serve terminal metadata.
+- `meta_standards_converter.production.api.Ticket`, `meta_standards_converter.production.api.Artifact`, `meta_standards_converter.production.api.ItemSummary`, `meta_standards_converter.production.api.JobStatus`, `meta_standards_converter.production.api.BodyLimit` — Define public response records and enforce streamed body limits.
+- `meta_standards_converter.production.api.submission_body`, `meta_standards_converter.production.api.create_app`, `meta_standards_converter.production.api.download`, `meta_standards_converter.production.api.main` — Accept HTTP requests, authorize downloads, serve OpenAPI, and start the single-worker HTTP application.
+
 <a id="docker-guide"></a>
 ## Docker guide
 
-The Dockerfile provides two targets. Both use Python 3.12 on Debian slim and
+The general-purpose metadata and full targets use Python 3.12 on Debian slim and
 show `msc-convert --help` when no command is supplied.
 
 | Target | Capabilities | Build command |

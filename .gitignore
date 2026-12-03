@@ -44,3 +44,4 @@ CLAUDE.md
 # Local container image exports.
 /docker/*.tar
 /docker/*.tar.gz
+/docker/msc-production-*.tar.sha256

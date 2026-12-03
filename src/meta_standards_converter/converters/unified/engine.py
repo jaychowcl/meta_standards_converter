@@ -9,6 +9,7 @@
 """Unified request orchestration; handlers and domain services perform conversion."""
 
 from __future__ import annotations
+from meta_standards_converter.distribution import metadata_distribution
 from meta_standards_converter.conversion_logging import logged_conversion, measured
 import os
 from meta_standards_converter.conversion_logging import stage, item_scope, emit, statistics, bind
@@ -39,7 +40,7 @@ from .discovery import (
     xml_kind,
 )
 from .handlers import default_handlers
-from .options import TARGETS, INPUT, OUTPUT, RUNTIME_DEFAULTS, settings
+from .options import METADATA_INPUTS, METADATA_TARGETS, TARGETS, INPUT, OUTPUT, RUNTIME_DEFAULTS, settings
 from .publication import publish_jsons, publish_tables, publish_magetab
 from .routes import select_route
 from .requests import (PreparationPolicy, RuntimeOptions, input_settings,
@@ -139,7 +140,8 @@ class Converter:
     ``handlers`` adds/replaces handlers implementing kind/probe/validate/load.
     """
 
-    def __init__(self, *, services=None, handlers=None):
+    def __init__(self, *, services=None, handlers=None, metadata_only=False):
+        self.metadata_only = metadata_only or metadata_distribution()
         self.services = dict(services or {})
         self._request_metrics = RequestMetrics()
         self.handlers = default_handlers()
@@ -195,7 +197,7 @@ class Converter:
     ):
         from meta_standards_converter.diagnostics import RequestError
         try:
-            if out_type not in TARGETS:
+            if out_type not in (METADATA_TARGETS if self.metadata_only else TARGETS):
                 raise ValueError(f"Unsupported output type: {out_type}")
             forced = None if in_type == "auto" else kind_name(in_type)
             preparation = PreparationPolicy() if preparation is None else preparation
@@ -209,6 +211,8 @@ class Converter:
                 raise ValueError("outfile and outdir are mutually exclusive")
             if outfile is not None and out_type == "magetab":
                 raise ValueError("MAGE-TAB writes an IDF and an SDRF. Choose a folder with --out FOLDER.")
+            if self.metadata_only and (runtime["allow_processing"] or forced and forced not in METADATA_INPUTS):
+                raise ValueError("Unsupported option for metadata conversion")
             base_input = input_settings(input_options)
             base_output = settings(output_options, OUTPUT[out_type], "output options")
         except (ValueError, TypeError) as error:
@@ -469,6 +473,8 @@ class Converter:
                 if set(spec.companions) - allowed_companions:
                     raise ValueError("Unknown companion role")
                 chosen = kind_name(spec.in_type) or forced
+                if self.metadata_only and chosen and chosen not in METADATA_INPUTS:
+                    raise ValueError(f"Unsupported metadata input type: {chosen}")
                 inp = merge_input_options(base_input, spec.input_options)
                 out = settings(
                     base_output | output_settings(spec.output_options, out_type, partial=True),
@@ -485,6 +491,8 @@ class Converter:
                         kind = self._detect(spec.sources, context)
                     except Exception as exc:
                         error = exc
+                if self.metadata_only and kind and kind not in METADATA_INPUTS and kind != "remote_xml":
+                    error = InputError("unsupported_input", f"Unsupported metadata input type: {kind}")
                 if kind in INPUT:
                     settings(inp, INPUT[kind], f"{kind} input options")
                     if kind == 'magetab' and (outdir or outfile) and error is None:

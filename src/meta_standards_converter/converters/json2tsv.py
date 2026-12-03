@@ -13,7 +13,7 @@ from meta_standards_converter.conversion_logging import logged_conversion, measu
 import json
 import tempfile
 from dataclasses import replace
-from meta_standards_converter.expression.components import _publish_bundle
+from meta_standards_converter.artifact_bundle import publish_bundle
 
 import csv
 
@@ -258,7 +258,7 @@ class JSON2TSVConverter(JSON2DelimitedConverter):
                 + "\n",
                 encoding="utf-8",
             )
-            published = _publish_bundle(
+            published = publish_bundle(
                 {"table": staged_table, "manifest": staged_manifest},
                 {"table": table, "manifest": manifest},
                 overwrite=overwrite,

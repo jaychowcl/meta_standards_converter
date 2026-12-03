@@ -142,7 +142,7 @@ def publish_tables(tables, context, item):
 @measured("publication")
 def publish_magetab(tables, context, item):
     from meta_standards_converter.magetab.writer import MAGETabWriter
-    from meta_standards_converter.expression.components import _publish_bundle
+    from meta_standards_converter.artifact_bundle import publish_bundle
     from meta_standards_converter.magetab.validation import validate_magetab
 
     for table in tables:
@@ -167,7 +167,7 @@ def publish_magetab(tables, context, item):
     for index, (table, (idf, sdrf)) in enumerate(zip(tables, destinations), 1):
         with tempfile.TemporaryDirectory(prefix="msc-magetab-") as temporary:
             writer.write(table, temporary)
-            published = _publish_bundle(
+            published = publish_bundle(
                 {
                     "idf": Path(temporary) / idf.name,
                     "sdrf": Path(temporary) / sdrf.name,

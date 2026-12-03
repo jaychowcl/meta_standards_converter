@@ -675,6 +675,8 @@ class DocsIndexTests(unittest.TestCase):
             "compose.yaml",
             "pyproject.toml",
             "requirements.txt",
+            "packaging/production/build.lock",
+            "packaging/production/requirements.lock",
         }
         provider_reference_prefixes = ("docs/sra/", "docs/ena/")
 

@@ -8,6 +8,7 @@
 # =============================================================================
 
 from importlib import import_module
+from ..distribution import metadata_distribution
 
 _EXPORTS = {
     "Converter": "unified",
@@ -23,6 +24,9 @@ _EXPORTS = {
     "JSON2H5ADConverter": "json2h5ad",
     "JSON2OBSConverter": "json2obs",
 }
+if metadata_distribution():
+    _EXPORTS.pop("JSON2H5ADConverter")
+    _EXPORTS.pop("JSON2OBSConverter")
 __all__ = list(_EXPORTS)
 
 

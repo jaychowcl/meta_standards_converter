@@ -16,11 +16,12 @@ import os
 from pathlib import Path
 import sys
 
+from meta_standards_converter.distribution import metadata_distribution
 from meta_standards_converter.converters import Converter, PreparationPolicy, RuntimeOptions
 from meta_standards_converter.converters.unified.discovery import (
     ALIASES, KINDS, _local_magetab_inputs, expand, is_url, manifest_specs,
 )
-from meta_standards_converter.converters.unified.options import TARGETS, INPUT, RUNTIME_DEFAULTS
+from meta_standards_converter.converters.unified.options import METADATA_INPUTS, METADATA_TARGETS, TARGETS, INPUT, RUNTIME_DEFAULTS
 from meta_standards_converter.converters.unified.publication import atomic_write
 from meta_standards_converter.runtime_contracts import get_resource_profile
 from .common import (
@@ -42,17 +43,20 @@ def _boolean(group, name, help, *, aliases=(), negative_aliases=()):
                         help='Disable ' + name.replace('-', ' ') + '.')
 
 
-def _parser(command="msc-convert", output_type=None, default_in_type=None):
+def _parser(command="msc-convert", output_type=None, default_in_type=None, *, metadata_only=False):
+    metadata_only = metadata_only or metadata_distribution()
+    kinds = METADATA_INPUTS if metadata_only else KINDS
+    aliases = {name for name, kind in ALIASES.items() if kind in kinds}
     parser = argparse.ArgumentParser(
         prog=command,
         description='Convert accessions, files, URLs or directories through the unified Converter.',
         epilog='Defaults: automatic input detection, standard enrichment, study expansion on, '
                'output in the current directory, overwrite off. Per-input manifest settings '
-               'override command-level defaults. Raw processing requires --allow-processing.',
+               'override command-level defaults.' + ('' if metadata_only else ' Raw processing requires --allow-processing.'),
     )
     parser.add_argument('inputs', nargs='*', metavar='INPUT')
-    parser.add_argument('--out-type', choices=[output_type] if output_type else sorted(TARGETS), default=output_type)
-    parser.add_argument('--in-type', choices=['auto', *sorted(KINDS | ALIASES.keys())], default=argparse.SUPPRESS)
+    parser.add_argument('--out-type', choices=[output_type] if output_type else sorted(METADATA_TARGETS if metadata_only else TARGETS), default=output_type)
+    parser.add_argument('--in-type', choices=['auto', *sorted(kinds | aliases)], default=argparse.SUPPRESS)
     parser.add_argument('--input-manifest', default=argparse.SUPPRESS, help='Version 2.0 JSON input manifest; may accompany positional inputs.')
     if default_in_type is not None:
         parser.set_defaults(in_type=default_in_type)
@@ -75,28 +79,17 @@ def _parser(command="msc-convert", output_type=None, default_in_type=None):
     preparation.add_argument('--evidence-dir', default=argparse.SUPPRESS)
     preparation.add_argument('--sdrf-source', dest='sdrf_sources', action='append', default=argparse.SUPPRESS,
                              help="Supply a companion SDRF (repeatable). Local relative paths can identify a file in the current folder or beside the IDF.")
-    preparation.add_argument('--orientation', choices=('auto', 'genes-by-observations', 'observations-by-genes'), default=argparse.SUPPRESS, help='Orientation of an input matrix.')
+    if not metadata_only:
+        preparation.add_argument('--orientation', choices=('auto', 'genes-by-observations', 'observations-by-genes'), default=argparse.SUPPRESS, help='Orientation of an input matrix.')
     output = parser.add_argument_group('output construction')
     if output_type in (None, 'magetab'):
         output.add_argument('--magetab-view', choices=('detailed', 'curator'), default=argparse.SUPPRESS,
                             help='MAGE-TAB presentation of sample characteristics and run files (default: detailed).')
-    for name in ('aggregate', 'allow-invalid', 'include-var', 'include-uns'):
+    for name in (('aggregate', 'allow-invalid') if metadata_only else ('aggregate', 'allow-invalid', 'include-var', 'include-uns')):
         _boolean(output, name, {'aggregate': 'Aggregate datasets within one logical metadata input.', 'allow-invalid': 'Allow outputs with projector-reported validation errors.', 'include-var': 'Include feature metadata in OBS output.', 'include-uns': 'Include unstructured metadata in OBS output.'}[name])
     add_replacement_profile_arguments(output)
-    assets = parser.add_argument_group('expression assets and processing')
-    assets.add_argument('--asset', dest='asset_specs', action='append', metavar='ACCESSION=PATH_OR_URL', default=argparse.SUPPRESS)
-    assets.add_argument('--asset-manifest', default=argparse.SUPPRESS, help='Existing CSV/TSV asset manifest.')
-    explicit = assets.add_mutually_exclusive_group()
-    explicit.add_argument('--explicit-assets', help='JSON array of Asset field mappings.')
-    explicit.add_argument('--explicit-assets-file', help='JSON file containing an array of Asset field mappings.')
-    assets.add_argument('--matrix-orientation', choices=('auto', 'genes-by-observations', 'observations-by-genes'), default=argparse.SUPPRESS)
-    assets.add_argument('--pipeline', choices=('auto', 'rnaseq', 'scrnaseq'), default=argparse.SUPPRESS)
-    for name in ('allow-processing', 'force-reprocess', 'accept-inferred-reference', 'resume', 'force-memory'):
-        _boolean(assets, name, {'allow-processing': 'Permit raw-read pipeline execution; references are still required.', 'force-reprocess': 'Rebuild from raw reads instead of using processed assets.', 'accept-inferred-reference': 'Allow a supported reference inferred from organism metadata.', 'resume': 'Resume from workflow and processing checkpoints.', 'force-memory': 'On resume, bypass the profile ceiling but retain the available-memory safety ceiling.'}[name])
-    _boolean(assets, 'allow-unverified-combination', 'Deprecated compatibility option; never combines matrices.')
-    for name in ('genome', 'fasta', 'gtf', 'gff', 'revision', 'params-file', 'nextflow-config', 'work-dir', 'processed-checkpoint-dir'):
-        assets.add_argument('--' + name, default=argparse.SUPPRESS)
-    assets.add_argument('--execution-profile', '--profile', dest='profile', default=argparse.SUPPRESS, help='Nextflow execution profile.')
+    if not metadata_only:
+        _expression_arguments(parser)
     runtime = parser.add_argument_group('runtime and retrieval policy')
     for name in ('overwrite', 'fail-fast', 'recursive'):
         _boolean(runtime, name, {'overwrite': 'Replace existing conversion outputs and report/log files.', 'fail-fast': 'Skip later inputs after the first unsuccessful input.', 'recursive': 'Discover inputs recursively, excluding caches and nested outputs.'}[name])
@@ -113,9 +106,26 @@ def _parser(command="msc-convert", output_type=None, default_in_type=None):
     return parser
 
 
+def _expression_arguments(parser):
+    assets = parser.add_argument_group('expression assets and processing')
+    assets.add_argument('--asset', dest='asset_specs', action='append', metavar='ACCESSION=PATH_OR_URL', default=argparse.SUPPRESS)
+    assets.add_argument('--asset-manifest', default=argparse.SUPPRESS, help='Existing CSV/TSV asset manifest.')
+    explicit = assets.add_mutually_exclusive_group()
+    explicit.add_argument('--explicit-assets', help='JSON array of Asset field mappings.')
+    explicit.add_argument('--explicit-assets-file', help='JSON file containing an array of Asset field mappings.')
+    assets.add_argument('--matrix-orientation', choices=('auto', 'genes-by-observations', 'observations-by-genes'), default=argparse.SUPPRESS)
+    assets.add_argument('--pipeline', choices=('auto', 'rnaseq', 'scrnaseq'), default=argparse.SUPPRESS)
+    for name in ('allow-processing', 'force-reprocess', 'accept-inferred-reference', 'resume', 'force-memory'):
+        _boolean(assets, name, {'allow-processing': 'Permit raw-read pipeline execution; references are still required.', 'force-reprocess': 'Rebuild from raw reads instead of using processed assets.', 'accept-inferred-reference': 'Allow a supported reference inferred from organism metadata.', 'resume': 'Resume from workflow and processing checkpoints.', 'force-memory': 'On resume, bypass the profile ceiling but retain the available-memory safety ceiling.'}[name])
+    _boolean(assets, 'allow-unverified-combination', 'Deprecated compatibility option; never combines matrices.')
+    for name in ('genome', 'fasta', 'gtf', 'gff', 'revision', 'params-file', 'nextflow-config', 'work-dir', 'processed-checkpoint-dir'):
+        assets.add_argument('--' + name, default=argparse.SUPPRESS)
+    assets.add_argument('--execution-profile', '--profile', dest='profile', default=argparse.SUPPRESS, help='Nextflow execution profile.')
+
+
 def _asset_objects(args):
-    raw = args.explicit_assets
-    if args.explicit_assets_file is not None:
+    raw = getattr(args, "explicit_assets", None)
+    if getattr(args, "explicit_assets_file", None) is not None:
         raw = Path(args.explicit_assets_file).read_text(encoding='utf-8')
     if raw is None:
         return None
@@ -188,7 +198,7 @@ def _auxiliary_paths(args, options, parser):
             assets.extend(manifest.load(options['asset_manifest']))
         protected.update(_paths(assets))
     protected.update(_paths({k: v for k, v in options.items() if k != 'reserved_paths'}))
-    protected.update(_paths([args.replacement_profile_file, args.explicit_assets_file]))
+    protected.update(_paths([args.replacement_profile_file, getattr(args, "explicit_assets_file", None)]))
     if args.outfile:
         protected.add(Path(args.outfile).resolve())
     for path in auxiliary:
@@ -211,17 +221,19 @@ from .logging_output import cli_entrypoint
 
 
 @cli_entrypoint
-def main(argv=None, *, command="msc-convert", output_type=None, default_in_type=None):
-    parser = _parser(command, output_type, default_in_type)
+def main(argv=None, *, command="msc-convert", output_type=None, default_in_type=None, metadata_only=False):
+    metadata_only = metadata_only or metadata_distribution()
+    parser = _parser(command, output_type, default_in_type, metadata_only=metadata_only)
     args = parser.parse_args(argv)
     if args.list_input_types:
-        for kind in sorted(KINDS):
+        for kind in sorted(METADATA_INPUTS if metadata_only else KINDS):
             aliases = ', '.join(k for k, v in ALIASES.items() if v == kind)
             print(kind + (f' (aliases: {aliases})' if aliases else ''))
-        print('In-memory-only objects require the Python API; use files or manifests in the CLI.')
+        if not metadata_only:
+            print('In-memory-only objects require the Python API; use files or manifests in the CLI.')
         return 0
     if args.list_output_types:
-        print('\n'.join(sorted(TARGETS)))
+        print('\n'.join(sorted(METADATA_TARGETS if metadata_only else TARGETS)))
         return 0
     if args.list_platform_handlers:
         print_platform_handlers()
@@ -256,7 +268,8 @@ def main(argv=None, *, command="msc-convert", output_type=None, default_in_type=
         kwargs["in_type"] = args.in_type
     try:
         configure_logging(args, stream=sys.stderr)
-        result = Converter().convert(args.inputs or None, **kwargs)
+        converter = Converter(metadata_only=True) if metadata_only else Converter()
+        result = converter.convert(args.inputs or None, **kwargs)
     except Exception as error:
         from meta_standards_converter.diagnostics import RequestError
         if isinstance(error, RequestError):

@@ -10,7 +10,15 @@
 
 from collections.abc import Mapping
 
-TARGETS = frozenset({"json", "magetab", "tsv", "csv", "h5ad", "obs"})
+METADATA_TARGETS = frozenset({"json", "magetab", "tsv", "csv"})
+METADATA_INPUTS = frozenset({
+    "geo_accession", "ae_accession", "sra_accession", "ena_accession",
+    "geo_xml", "geo_archive", "sra_xml", "ena_xml", "magetab",
+    "json", "miniml", "atlas", "curator",
+})
+TARGETS = METADATA_TARGETS | {"h5ad", "obs"}
+
+
 EXPRESSION = frozenset(
     {
         "explicit_assets",

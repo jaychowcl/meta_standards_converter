@@ -301,6 +301,13 @@ For warnings, missing information, archive-specific examples and platform select
   keywords: Python, convert, convert_source, export_manifest, typed packages, results
   link: [Open section](codebase.md#python-api-guide)
 
+- id: production-metadata-service
+  title: Production metadata container, HTTP API and UI handoff
+  anchor: production-metadata-service
+  purpose: Run the four-format CLI and public job API, integrate a frontend and verify the release offline.
+  keywords: production, Docker image, HTTP, OpenAPI, SQLite, token, expiry, private download, sample CSV, sample TSV, IDF, SDRF, receipt, UI specification, job queue
+  link: [Service architecture](codebase.md#production-metadata-service) · [Workflows and settings](production-workflows.md) · [UI spec](production-ui-spec.md)
+
 - id: docker-guide
   title: Docker guide
   anchor: docker-guide

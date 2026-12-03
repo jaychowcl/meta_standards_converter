@@ -25,6 +25,8 @@ import shutil
 from typing import Any
 from uuid import uuid4
 
+from .conversion_logging import measured
+
 
 class ArtifactRecoveryError(RuntimeError):
     """Publication failed and one or more compatibility views need recovery."""
@@ -292,3 +294,19 @@ __all__ = [
     "PublishedArtifactBundle",
     "resolve_current_bundle",
 ]
+
+
+@measured("publication")
+def publish_bundle(
+    staged: Mapping[str, Path],
+    destinations: Mapping[str, Path],
+    *,
+    overwrite: bool,
+) -> PublishedArtifactBundle:
+    """Publish one crash-durable generation plus legacy compatibility views."""
+
+    return DurableArtifactBundlePublisher().publish(
+        staged,
+        destinations,
+        overwrite=overwrite,
+    )

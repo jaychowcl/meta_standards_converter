@@ -7,6 +7,7 @@
 # https://www.ebi.ac.uk/about/teams/functional-genomics/
 # =============================================================================
 ARG DOCKER_CLI_VERSION=29.8.1
+ARG PRODUCTION_PYTHON=python:3.12-slim-trixie@sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217
 FROM docker:${DOCKER_CLI_VERSION}-cli AS docker_cli
 
 FROM python:3.12-slim-trixie AS base
@@ -41,6 +42,31 @@ RUN pip install --no-cache-dir '.[h5ad]'
 RUN java -version \
     && nextflow -version \
     && docker --version
+
+FROM ${PRODUCTION_PYTHON} AS production_build
+ARG VCS_REF
+WORKDIR /build
+COPY packaging/production ./packaging/production
+RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r packaging/production/build.lock
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+RUN python packaging/production/stage.py . /opt/msc --revision "${VCS_REF}" && mkdir -m 0700 /empty-data
+
+FROM ${PRODUCTION_PYTHON} AS production
+ARG VCS_REF
+ARG MSC_VERSION=9.0.0
+LABEL org.opencontainers.image.title="MSC metadata converter" \
+      org.opencontainers.image.version="${MSC_VERSION}" \
+      org.opencontainers.image.revision="${VCS_REF}"
+COPY --from=production_build /opt/msc /opt/msc
+COPY --from=production_build --chown=10001:10001 /empty-data /data
+ENV PATH="/opt/msc/app/bin:${PATH}" PYTHONPATH="/opt/msc/app:/opt/msc/lib" \
+    PYTHONDONTWRITEBYTECODE=1 HOME=/data MSC_DATA_DIR=/data
+WORKDIR /data
+VOLUME ["/data"]
+USER 10001:10001
+EXPOSE 8080
+CMD ["msc-serve"]
 
 # Keep the lightweight metadata image as the default build target.
 FROM base AS metadata

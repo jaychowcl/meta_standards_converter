@@ -15,8 +15,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Mapping
 from meta_standards_converter.artifact_bundle import (
-    DurableArtifactBundlePublisher,
-    PublishedArtifactBundle,
+    publish_bundle as _publish_bundle,
 )
 from meta_standards_converter.expression.catalogue import ConversionResult
 
@@ -238,18 +237,3 @@ def _json_value(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [_json_value(item) for item in value]
     raise TypeError(f"Unsupported AnnData uns value: {type(value).__name__}")
-
-@measured("publication")
-def _publish_bundle(
-    staged: Mapping[str, Path],
-    destinations: Mapping[str, Path],
-    *,
-    overwrite: bool,
-) -> PublishedArtifactBundle:
-    """Publish one crash-durable generation plus legacy compatibility views."""
-
-    return DurableArtifactBundlePublisher().publish(
-        staged,
-        destinations,
-        overwrite=overwrite,
-    )

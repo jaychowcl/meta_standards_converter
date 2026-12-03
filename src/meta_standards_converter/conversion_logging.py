@@ -389,6 +389,7 @@ def item_scope(item, *, total, index):
                  finished=index, execution=item.execution, completeness=item.completeness,
                  skip_reason=next((d.code for d in item.diagnostics if d.code in {'duplicate_input', 'fail_fast', 'interrupted_before_start'}), None),
                  error=item.error.to_dict() if item.error else None, retry_at=item.retry_at,
+                 publication=item.publication, provider=item.provider, dataset_ids=item.dataset_ids,
                  validation=item.validation, datasets=len(item.dataset_ids), artifacts=len(item.artifacts), artifact_paths=dict(item.artifacts))
 
 

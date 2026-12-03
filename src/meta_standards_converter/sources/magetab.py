@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import csv
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 import io
 from meta_standards_converter.provider_issues import provider_boundary, record
@@ -51,10 +53,34 @@ class MAGETabInput:
     file_catalogue: tuple[dict, ...] = ()
 
 
+# Directory-scoped ingestion used by the public service. CLI jobs may use local paths.
+_upload_root = ContextVar("msc_magetab_upload_root", default=None)
+
+
+@contextmanager
+def uploaded_magetab_files(root):
+    token = _upload_root.set(Path(root).resolve())
+    try:
+        yield
+    finally:
+        _upload_root.reset(token)
+
+
+def checked_local_path(path):
+    path = Path(path).resolve()
+    root = _upload_root.get()
+    if root is not None and not path.is_relative_to(root):
+        from ..converters.unified.contracts import InputError
+        raise InputError("invalid_companion", "Select a companion from this job's uploads.")
+    return path
+
+
 def _local_sdrf_candidates(idf, reference, *, explicit):
     path = Path(reference)
-    beside_idf = (Path(idf).resolve().parent / path).resolve()
-    return tuple(dict.fromkeys((path.resolve(), beside_idf))) if explicit else (beside_idf,)
+    beside_idf = checked_local_path(Path(idf).resolve().parent / path)
+    if _upload_root.get() is not None or not explicit:
+        return (beside_idf,)
+    return tuple(dict.fromkeys((path.resolve(), beside_idf)))
 
 
 def _sdrf_references(idf_text):
@@ -144,10 +170,14 @@ class AEWebFetcher:
         if not references:
             from ..converters.unified.contracts import InputError
             raise InputError("missing_companion", "The IDF does not name an SDRF. Supply the matching file with --sdrf-source.", location=str(source))
-        resources = [
-            self._fetch_http(reference if self._is_http(reference) else urljoin(source, reference))
-            for reference in references
-        ]
+        resources = []
+        for reference in references:
+            if sdrf_sources and _upload_root.get() is not None and Path(reference).is_absolute():
+                local = checked_local_path(reference)
+                resources.append(TextResource(local.name, self._read_local(local), str(local)))
+            else:
+                url = reference if self._is_http(reference) else urljoin(source, reference)
+                resources.append(self._fetch_http(url))
         return MAGETabInput(idf, tuple(resources), source, "url")
 
     @provider_boundary(provider='biostudies', operation='source_loading')
@@ -321,6 +351,7 @@ class AEWebFetcher:
         self._downloaded_bytes = aggregate
 
     def _read_local(self, path: Path) -> str:
+        path = checked_local_path(path)
         if not path.is_file():
             raise FileNotFoundError(f"MAGE-TAB metadata file not found: {path}")
         declared = path.stat().st_size

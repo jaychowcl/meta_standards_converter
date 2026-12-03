@@ -7,8 +7,11 @@
 # https://www.ebi.ac.uk/about/teams/functional-genomics/
 # =============================================================================
 from importlib import import_module
+from ...distribution import metadata_distribution
 
 _EXPORTS = {'MSCMetadataProjector': 'tabular', 'TabularMetadataProjector': 'tabular', 'TabularMetadataContext': 'tabular', 'TabularMetadataProjection': 'tabular', 'TabularProjectionError': 'tabular', 'AnnDataMetadataProjector': 'anndata', 'AnnDataMetadataProjection': 'anndata', 'MetadataProjectionContext': 'anndata', 'AnnDataProjectionError': 'anndata'}
+if metadata_distribution():
+    _EXPORTS = {name: module for name, module in _EXPORTS.items() if module != "anndata"}
 __all__ = list(_EXPORTS)
 
 def __getattr__(name):

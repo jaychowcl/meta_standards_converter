@@ -18,6 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from meta_standards_converter.distribution import metadata_distribution
 from meta_standards_converter.miniml import MINiMLPackage
 from meta_standards_converter.sources.archive_support import accession_kind
 from .contracts import InputSpec, InputError
@@ -150,6 +151,8 @@ def xml_kind(text):
 
 
 def tenx_member(path):
+    if metadata_distribution():
+        return None
     from meta_standards_converter.expression.readers import _tenx_member
 
     name = Path(urlsplit(str(path)).path).name.lower()
@@ -307,13 +310,14 @@ def idf_references(path, limit):
 
 
 def idf_candidates(sdrf, limit):
-    path = Path(sdrf).resolve()
+    from ...sources.magetab import checked_local_path
+    path = checked_local_path(sdrf)
     return [
         idf
         for idf in sorted(path.parent.glob("*.idf.txt"))
         if path
         in {
-            (idf.parent / ref).resolve()
+            checked_local_path(idf.parent / ref)
             for ref in idf_references(idf, limit)
             if not is_url(ref)
         }

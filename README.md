@@ -52,6 +52,10 @@ GEO exports preserve supplied annotations and leave missing curation unfilled.
 MAGE-TAB excludes derived files; JSON retains them. See [source fidelity and output
 changes](docs/codebase.md#geo-source-fidelity) for the text, date and file contracts.
 
+## Production service
+
+The production image provides the metadata converter CLI and a private-job HTTP API for MAGE-TAB, MSC JSON and sample TSV/CSV. Start with the [image commands and user workflows](docs/production-workflows.md) or the [frontend integration spec](docs/production-ui-spec.md).
+
 ## Docs
 
 Run `python -m pytest` for ordinary offline tests and `python -m pytest --full`
