@@ -167,6 +167,8 @@ class MetadataPreparation:
                 record["status"] = "partial" if incomplete else "completed"
                 causes = [issue for issue, recovered in snapshot().values() if not recovered and issue.operation == name]
                 cause = causes[0] if len(causes) == 1 else None
+                if cause and issues:
+                    record["correlation_id"] = cause.error.correlation_id
                 diagnostics.extend(issue if isinstance(issue, Diagnostic) else Diagnostic("source_partial", f"{identity}: {name}: {issue}", "preparation", "warning",
                     provider=cause.error.provider if cause else None, operation=name,
                     correlation_id=cause.error.correlation_id if cause else None) for issue in issues)
@@ -185,6 +187,7 @@ class MetadataPreparation:
                 from meta_standards_converter.diagnostics import diagnose
                 from dataclasses import replace
                 cause = diagnose(exc, stage='preparation', location=identity, severity='warning')
+                record['correlation_id'] = cause.correlation_id
                 if not isinstance(exc, _BudgetExhausted):
                     message = f"{identity}: {name.replace('_', ' ')} could not finish. {cause.message} The available metadata was retained."
                 diagnostics.append(replace(cause, code='source_partial', message=message, operation=name))
@@ -232,7 +235,12 @@ class MetadataPreparation:
         diagnostics.extend(assess_integrity(package))
         from meta_standards_converter.metadata.source_text import _text_issues
         diagnostics.extend(Diagnostic("source_partial", issue, "preparation", "warning") for issue in _text_issues(package))
+        current_issues = snapshot()
+        from meta_standards_converter.provider_issues import recovery_for_operation
         for record in records:
+            if record["status"] in {"partial", "incomplete", "failed", "empty", "not_found"}:
+                entry = current_issues.get(record.get("correlation_id"))
+                record["recovery"] = recovery_for_operation(entry[0] if entry and not entry[1] else None)
             count("preparation_" + record["status"])
             emit("preparation_outcome", level="DEBUG", **record)
         return package, records, diagnostics

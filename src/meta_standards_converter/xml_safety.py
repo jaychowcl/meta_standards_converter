@@ -50,6 +50,16 @@ class UnsafeXMLDocumentError(XMLSafetyError):
     """External XML declared an unsafe or malformed DTD/entity construct."""
 
 
+class MeasuredSizeLimit(XMLSizeLimitError):
+    """A public, bounded guard label and numeric observation, safe for receipts."""
+
+    def __init__(self, guard, observed, limit, message):
+        super().__init__(message)
+        self.guard = guard
+        self.observed = observed
+        self.limit = limit
+
+
 def _strip_safe_external_doctype(encoded: bytes) -> bytes:
     """Strip one ordinary external DTD without resolving or parsing it.
 
@@ -120,7 +130,7 @@ def parse_xml(value: str | bytes, *, max_bytes: int) -> ET.Element:
         raise ValueError("max_bytes must be positive")
     encoded = value.encode("utf-8") if isinstance(value, str) else value
     if len(encoded) > max_bytes:
-        raise XMLSizeLimitError(
+        raise MeasuredSizeLimit("xml_document", len(encoded), max_bytes,
             f"XML document has {len(encoded)} bytes and exceeds the "
             f"{max_bytes} byte XML limit."
         )
@@ -146,7 +156,7 @@ def read_limited_response(
         if declared < 0:
             raise XMLSizeLimitError("Response Content-Length is invalid.")
         if declared > max_bytes:
-            raise XMLSizeLimitError(
+            raise MeasuredSizeLimit("response_declared_bytes", declared, max_bytes,
                 f"Response declares {declared} bytes and exceeds the "
                 f"{max_bytes} byte response limit."
             )
@@ -158,7 +168,7 @@ def read_limited_response(
             continue
         body.extend(chunk)
         if len(body) > max_bytes:
-            raise XMLSizeLimitError(
+            raise MeasuredSizeLimit("response_bytes", len(body), max_bytes,
                 f"Response exceeds the {max_bytes} byte response limit."
             )
     if (
@@ -192,7 +202,7 @@ def stream_limited_response(
         except (TypeError, ValueError) as error:
             raise XMLSizeLimitError("Response Content-Length is invalid.") from error
         if declared < 0 or declared > max_bytes:
-            raise XMLSizeLimitError(
+            raise MeasuredSizeLimit("response_declared_bytes", declared, max_bytes,
                 f"Response declares {declared} bytes and exceeds the "
                 f"{max_bytes} byte response limit."
             )
@@ -204,7 +214,7 @@ def stream_limited_response(
             continue
         byte_count += len(chunk)
         if byte_count > max_bytes:
-            raise XMLSizeLimitError(
+            raise MeasuredSizeLimit("response_bytes", byte_count, max_bytes,
                 f"Response exceeds the {max_bytes} byte response limit."
             )
         destination.write(chunk)

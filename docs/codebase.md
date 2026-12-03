@@ -7412,6 +7412,10 @@ acquisition bounds, source hashes, actual tested revisions and limitations.
 <a id="geo-source-fidelity"></a>
 ## GEO source fidelity and MAGE-TAB file projection
 
+The stock GEO metadata source passes the validated XML root to the package parser under both resource profiles. Custom fetchers retain the text interface. Archive structure failures use `meta_standards_converter.diagnostics.GEOArchiveFormatError` with a safe reason. `meta_standards_converter.xml_safety.MeasuredSizeLimit` reports the guard, observed value and ceiling. `meta_standards_converter.sources.geo.revalidate_geo_source` can bind a failed parse to a source SHA-256 and HTTP validators. An unchanged malformed response avoids a second parse. A changed source receives normal validation.
+
+`meta_standards_converter.provider_issues.recovery_for_operation` records preparation-level retry eligibility. ENA file-report recovery requires a matching descriptor, original study attempt and sample binding. Missing evidence leaves a partial study awaiting curation. Shared provider lanes expose their next permitted request time to the discovery scheduler.
+
 Implemented in MSC 9 without new Python arguments, CLI flags or schema versions.
 Standard enrichment, independent study expansion and runtime defaults are unchanged.
 The named commands and `Converter.convert` use the same export boundary.

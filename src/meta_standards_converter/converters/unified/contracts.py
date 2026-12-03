@@ -64,6 +64,7 @@ class Diagnostic:
     curation: CurationContext | None = None
     dataset_id: str | None = None
     http_status: int | None = None
+    resource_guard: dict | None = None
     field: str | None = None
     validation_detail: dict[str, Any] | None = None
     package_index: int | None = None

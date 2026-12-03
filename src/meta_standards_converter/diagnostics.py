@@ -82,6 +82,10 @@ CATALOGUE = {
 }
 
 
+class GEOArchiveFormatError(ValueError):
+    """A controlled description of a rejected GEO archive structure."""
+
+
 class RequestError(ValueError):
     """Explicit request validation, distinguishable from an internal ValueError."""
 
@@ -149,6 +153,8 @@ def _classify(error, stage):
     import requests
     if isinstance(error, (InputError, MetadataSourceError, OperationalError, ReportDestinationError)):
         return error.code, str(error)
+    if isinstance(error, GEOArchiveFormatError):
+        return 'invalid_metadata', str(error)
     if isinstance(error, _BudgetExhausted): return 'retrieval_budget_exhausted', None
     if isinstance(error, (MemoryError,)): return 'memory_limit', None
     if isinstance(error, DiskBudgetError): return 'disk_budget_exceeded', None
@@ -234,6 +240,14 @@ def diagnose(error, *, stage, provider=None, item_id=None, location=None, severi
         message += f' Line {error.lineno}, column {error.colno}.'
     elif isinstance(error, ET.ParseError) and getattr(error, 'position', None):
         message += f' Line {error.position[0]}, column {error.position[1]}.'
+    from .xml_safety import MeasuredSizeLimit
+    resource_guard = None
+    if isinstance(error, MeasuredSizeLimit):
+        resource_guard = dict(guard=error.guard, observed=error.observed, limit=error.limit,
+                              unit="members" if error.guard == "archive_member_count" else "bytes")
+        message += f" Guard {error.guard}, observed {error.observed}, limit {error.limit}."
+    if isinstance(error, ET.ParseError) and getattr(error, "source_sha256", None):
+        message += f" Source SHA-256 {error.source_sha256}."
     if code == 'invalid_metadata':
         from .miniml.codec import MINiMLCompatibilityError
         if isinstance(error, MINiMLCompatibilityError):
@@ -250,7 +264,8 @@ def diagnose(error, *, stage, provider=None, item_id=None, location=None, severi
     safe_location = SafeErrorEnvelope.from_exception(error, location=getattr(error, 'location', None) or getattr(error, 'filename', None) or getattr(error, 'accession', None) or location).location
     return Diagnostic(code, message, stage, severity, action=action,
                       provider=envelope.provider, operation=issue.operation if issue else ("study_lookup" if code == "source_no_public_records" else None),
-                      location=safe_location, correlation_id=envelope.correlation_id, http_status=envelope.http_status, validation_detail=detail or None)
+                      location=safe_location, correlation_id=envelope.correlation_id, http_status=envelope.http_status, validation_detail=detail or None,
+                      resource_guard=resource_guard)
 
 
 def enrich(diagnostic):

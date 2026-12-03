@@ -120,6 +120,14 @@ class GEOParser:
         started = time.monotonic()
         parsed = self.parse_mapping(miniml=miniml)
 
+        return self._packages(parsed, remove_empty, started)
+
+    @measured("parse")
+    def _from_validated_root(self, root, *, remove_empty):
+        started = time.monotonic()
+        return self._packages(self._mapping_from_root(root), remove_empty, started)
+
+    def _packages(self, parsed, remove_empty, started):
         if remove_empty:
             parsed = [self.remove_empty_fields(series_package) for series_package in parsed]
 
@@ -144,6 +152,9 @@ class GEOParser:
             miniml,
             max_bytes=self.resource_profile.max_xml_bytes,
         )
+        return self._mapping_from_root(root)
+
+    def _mapping_from_root(self, root):
         top_level = self._top_level_nodes(root=root)
         parsed_top_level = {
             name: [self._parse_element(node) for node in nodes]
