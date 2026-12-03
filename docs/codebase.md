@@ -7616,10 +7616,11 @@ Definition-level contracts for the shared routines above:
 - `meta_standards_converter.metadata.source_fidelity.project_supplied_identifiers`: [source_fidelity.py](../src/meta_standards_converter/metadata/source_fidelity.py), as specified above.
 - `meta_standards_converter.metadata.protocol_types.protocol_type_family`: [protocol_types.py](../src/meta_standards_converter/metadata/protocol_types.py), as specified above.
 
+<a id="geo-failure-identity-and-scoped-preparation-recovery"></a>
 ## GEO failure identity and scoped preparation recovery
 
-GEO parse failures record the XML hash, parser revision and position. The loader can revalidate an unchanged response using an ETag or Last-Modified. Archive guards retain the measured value and configured ceiling. A rejected declared length can be recorded before any body bytes arrive. Fully downloaded archives have a digest on structural guard failures.
+GEO parse failures retain the XML digest, parser version and failure position. The loader can revalidate the source with its ETag or Last-Modified header. Archive guards retain the measured value and configured ceiling. An invalid declared length can fail before a body arrives. A fully downloaded archive also has a digest when a structural guard fires.
 
-`converters/unified/repair.py` binds a transient provider cause to a saved SRA sample refresh, publication identifier or explicit GEO family edge. A repair merges the verified fields into the saved package. Conflicting sample identities, permanent provider failures and unaccounted family members remain unresolved. The AnnData writer encodes each parameter owner list as a JSON array string and records `uns["msc_assay"]["owners_encoding"]`. Decode individual cells with `json.loads` to recover order and cardinality.
+`meta_standards_converter.converters.unified.repair.requests_for` identifies retryable operations in a saved attempt and binds each request to its study, sample or publication. `meta_standards_converter.converters.unified.repair.fetch_operation` retrieves the selected SRA refresh, publication record or GEO family member. `meta_standards_converter.converters.unified.repair.apply_operation` checks the returned identity and merges verified fields into the saved package. Conflicting samples and unaccounted family members keep the study unresolved. [Recovery implementation](../src/meta_standards_converter/converters/unified/repair.py)
 
-Run `pytest tests/sources/test_geo_runtime_diagnostics.py tests/sources/test_preparation_repair.py tests/metadata/test_harmonization_overrides.py`.
+Run `pytest tests/sources/test_geo_runtime_diagnostics.py tests/sources/test_preparation_repair.py`.
