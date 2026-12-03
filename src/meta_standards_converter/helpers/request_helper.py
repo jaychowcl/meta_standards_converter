@@ -33,10 +33,12 @@ from urllib.parse import parse_qsl, urlsplit
 
 import requests
 
+from meta_standards_converter.operational_events import OperationalEventEmitter
 from meta_standards_converter.runtime_contracts import ResourceProfile
 
 
 logger = logging.getLogger(__name__)
+_collection_events = OperationalEventEmitter(repository="meta_standards_converter")
 
 DEFAULT_NCBI_TOOL = "meta_standards_converter"
 DEFAULT_NCBI_EMAIL = "jaychowcl@gmail.com"
@@ -605,6 +607,18 @@ class RateLimitedRequester:
             raise
         return consumer(response)
 
+    @staticmethod
+    def collection_event(kind, lane, provider, **details):
+        """Count actual HTTP starts and throttles, including operations outside a conversion."""
+        if os.environ.get('MSC_COLLECTION_BATCH') != '1':
+            return
+        level = 'WARNING' if kind == 'provider_rate_limited' else 'DEBUG'
+        attributes = dict(service_key=lane, provider=provider, **details)
+        if current() is not None:
+            emit(kind, level=level, **attributes)
+        else:
+            _collection_events.emit(kind, component=provider, level=level, attributes=attributes)
+
     def _request_policy(self, url: str, params: Any) -> tuple[str, float]:
         key, interval = provider_request_policy(url, params)
         if self.settings.request_delay is not None:
@@ -658,14 +672,13 @@ class RateLimitedRequester:
                     count("provider_attempts")
                     with self._metrics_lock:
                         self.provider_attempts += 1
-                    if os.environ.get('MSC_COLLECTION_BATCH') == '1':
-                        emit('provider_request_started',level='DEBUG',provider=self.service,service_key=gate_key,
-                             host=host,attempt=attempt+1,occupied_slots=state['in_flight'])
+                    self.collection_event('provider_request_started', gate_key, self.service,
+                                          host=host, attempt=attempt+1, occupied_slots=state['in_flight'])
                     request_started = time.monotonic()
                     response = self._get(url, **effective)
                     response._msc_request_started_at = request_started
-                    if response.status_code == 429 and os.environ.get('MSC_COLLECTION_BATCH') == '1':
-                        emit('provider_rate_limited',level='WARNING',provider=self.service,service_key=gate_key,attempt=attempt+1)
+                    if response.status_code == 429:
+                        self.collection_event('provider_rate_limited', gate_key, self.service, attempt=attempt+1)
                     if response.status_code == 429 or response.status_code in self.settings.retry_statuses:
                         delay = self._retry_delay(response=response, attempt=attempt)
                         self._host_gate.defer(gate_key, delay_seconds=delay, clock=self._wall_clock)

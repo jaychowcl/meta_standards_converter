@@ -7619,7 +7619,7 @@ Definition-level contracts for the shared routines above:
 <a id="geo-failure-identity-and-scoped-preparation-recovery"></a>
 ## GEO failure identity and scoped preparation recovery
 
-The collection switches and their storage contracts are implemented in these modules.
+The collection switches and their storage contracts are implemented in these modules. Discovery, conversion and standalone repairs use `RateLimitedRequester.collection_event` to record physical request starts and HTTP 429 responses, including calls made outside a conversion.
 
 - `meta_standards_converter.sources.enrichment_batch.enabled` reads the batching switch. `meta_standards_converter.sources.enrichment_batch.ExperimentBatch` resolves verified run inventories in source order. `meta_standards_converter.sources.enrichment_batch.files_key` identifies an experiment's expected run set.
 - `meta_standards_converter.sources.enrichment_batch.ResponseCache` stores digest-checked response records with a six-hour expiry. `meta_standards_converter.sources.geo_cache.GeoArchiveCache` verifies archive bytes and returns validators for a conditional GEO request.
