@@ -4071,7 +4071,8 @@ reconstruction. The retired `ae_roundtrip` module is not a public interface.
 | `PubmedWebFetcher.metrics` [source](../src/meta_standards_converter/sources/pubmed.py#L27) | `metrics()` | See source; follows the owning type contract. |
 | `PubmedWebFetcher.__init__` [source](../src/meta_standards_converter/sources/pubmed.py#L31) | `__init__(requester=None, request_settings=None, ncbi_identity: NCBIApplicationIdentity \| None=None, resource_profile: str='standard', resource_overrides=None)` | See source; follows the owning type contract. |
 | `PubmedWebFetcher.fetch_pubmed_summary` [source](../src/meta_standards_converter/sources/pubmed.py#L53) | `fetch_pubmed_summary(pubmed_id: str) -> ET.Element` | See source; follows the owning type contract. |
-| `PubmedWebFetcher.pubmed_summary` [source](../src/meta_standards_converter/sources/pubmed.py#L71) | `pubmed_summary(pubmed_id: str) -> tuple` | See source; follows the owning type contract. |
+| `PubmedWebFetcher.article_fields` [source](../src/meta_standards_converter/sources/pubmed.py#L79) | `article_fields(pmid)` | Returns fields, XML paths and the source SHA-256 for the requested article. Raises `ValueError` for an invalid PMID, an ambiguous or missing article match, or conflicting DOIs. |
+| `PubmedWebFetcher.pubmed_summary` [source](../src/meta_standards_converter/sources/pubmed.py#L113) | `pubmed_summary(pubmed_id: str) -> tuple` | See source; follows the owning type contract. |
 
 ### `meta_standards_converter.xml_safety`
 
@@ -7642,6 +7643,8 @@ GEO parse failures retain the XML digest, parser version and failure position. T
 
 `meta_standards_converter.converters.unified.repair.requests_for` identifies retryable operations in a saved attempt and binds each request to its study, sample or publication. `meta_standards_converter.converters.unified.repair.fetch_operation` retrieves the selected SRA refresh, publication record or GEO family member. `meta_standards_converter.converters.unified.repair.apply_operation` checks the returned identity and merges verified fields into the saved package. Conflicting samples and unaccounted family members keep the study unresolved. [Recovery implementation](../src/meta_standards_converter/converters/unified/repair.py)
 
-The `metadata.collection_evidence.assess` reducer checks citation fields and individual run inventories against a series and its owning sample. An exact PubMed article repair exposes the source paths and source digest. Curation retains an empty assay-field occurrence alongside any independently reported characteristic on the same sample.
+`meta_standards_converter.metadata.collection_evidence.assess` takes the series packages and conversion outcome from one attempt. It returns a version, a collection state (`complete`, `repairable` or `unresolved`) and the gaps attributed to each series, sample or publication. Pending provider work contributes a repairable gap. Curation retains an empty assay-field occurrence alongside any independently reported characteristic on the same sample. [Collection assessment](../src/meta_standards_converter/metadata/collection_evidence.py)
+
+`meta_standards_converter.metadata.collection_evidence.present` checks whether a field contains a nonblank string or another truthy value. `meta_standards_converter.metadata.collection_evidence.citation_missing` lists missing citation fields, including status qualifiers when the citation supplies either qualifier. `meta_standards_converter.metadata.collection_evidence.permitted_absence` accepts a field as inapplicable only when its proof identifies the same dataset, sample, provider and identifier and includes a source path, statement and SHA-256 digest. [Assessment helpers](../src/meta_standards_converter/metadata/collection_evidence.py)
 
 Run `pytest tests/sources/test_geo_runtime_diagnostics.py tests/sources/test_preparation_repair.py tests/sources/test_collection_facts.py tests/sources/test_collection_citations.py`.
