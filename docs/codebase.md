@@ -7642,4 +7642,6 @@ GEO parse failures retain the XML digest, parser version and failure position. T
 
 `meta_standards_converter.converters.unified.repair.requests_for` identifies retryable operations in a saved attempt and binds each request to its study, sample or publication. `meta_standards_converter.converters.unified.repair.fetch_operation` retrieves the selected SRA refresh, publication record or GEO family member. `meta_standards_converter.converters.unified.repair.apply_operation` checks the returned identity and merges verified fields into the saved package. Conflicting samples and unaccounted family members keep the study unresolved. [Recovery implementation](../src/meta_standards_converter/converters/unified/repair.py)
 
-Run `pytest tests/sources/test_geo_runtime_diagnostics.py tests/sources/test_preparation_repair.py`.
+The `metadata.collection_evidence.assess` reducer checks citation fields and individual run inventories against a series and its owning sample. An exact PubMed article repair exposes the source paths and source digest. Curation retains an empty assay-field occurrence alongside any independently reported characteristic on the same sample.
+
+Run `pytest tests/sources/test_geo_runtime_diagnostics.py tests/sources/test_preparation_repair.py tests/sources/test_collection_facts.py tests/sources/test_collection_citations.py`.

@@ -473,4 +473,24 @@ def assess_curation(package, *, dataset_id, provider=None, package_index=0, prep
     for index, sample in enumerate(data.get('sample', [])):
         audit.sample(sample, index)
     audit.lookup_findings()
-    return audit.result
+    # Keep authored empty assay occurrences distinct from sample-wide absence.
+    from dataclasses import replace
+    facts = defaultdict(list)
+    for si, sample in enumerate(data.get('sample') or ()):
+        for ci, channel in enumerate(sample.get('channel') or ()):
+            for ni, char in enumerate(channel.get('characteristics') or ()):
+                name = _slug(char.get('name') or char.get('tag') or '')
+                field = 'disease' if name in {'disease','disease_state','diagnosis'} else _biological_field(name)
+                if field and missing_reason(char.get('value')) is None:
+                    facts[sample.get('iid'), 'sample.'+field].append({
+                        'path': f'/sample/{si}/channel/{ci}/characteristics/{ni}/value', 'value':char['value']})
+    result = []
+    for diagnostic in audit.result:
+        ctx = diagnostic.curation
+        evidence = facts.get((ctx.entity_id, ctx.field)) if ctx and ctx.entity_type == 'sample' else None
+        if evidence and ctx.reason == 'missing' and (diagnostic.location or '').startswith('/series/assay_paths/'):
+            ctx = replace(ctx, reason='empty_assay_field', review={'sample_evidence':evidence})
+            diagnostic = replace(diagnostic, code='curation_empty_assay_field', curation=ctx,
+                message=f'{ctx.field} is empty at this assay path; values are recorded on the same sample.')
+        result.append(diagnostic)
+    return result
