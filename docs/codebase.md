@@ -7431,6 +7431,10 @@ acquisition bounds, source hashes, actual tested revisions and limitations.
 <a id="geo-source-fidelity"></a>
 ## GEO source fidelity and MAGE-TAB file projection
 
+The stock GEO metadata source passes the validated XML root to the package parser under both resource profiles. Custom fetchers retain the text interface. Archive structure failures use `meta_standards_converter.diagnostics.GEOArchiveFormatError` with a safe reason. `meta_standards_converter.xml_safety.MeasuredSizeLimit` reports the guard, observed value and ceiling. `meta_standards_converter.sources.geo.revalidate_geo_source` can bind a failed parse to a source SHA-256 and HTTP validators. An unchanged malformed response avoids a second parse. A changed source receives normal validation.
+
+`meta_standards_converter.provider_issues.recovery_for_operation` records preparation-level retry eligibility. ENA file-report recovery requires a matching descriptor, original study attempt and sample binding. Missing evidence leaves a partial study awaiting curation. Shared provider lanes expose their next permitted request time to the discovery scheduler.
+
 Implemented in MSC 9 without new Python arguments, CLI flags or schema versions.
 Standard enrichment, independent study expansion and runtime defaults are unchanged.
 The named commands and `Converter.convert` use the same export boundary.
@@ -7630,3 +7634,12 @@ Definition-level contracts for the shared routines above:
 - `meta_standards_converter.metadata.source_fidelity.organism_annotations`: [source_fidelity.py](../src/meta_standards_converter/metadata/source_fidelity.py), as specified above.
 - `meta_standards_converter.metadata.source_fidelity.project_supplied_identifiers`: [source_fidelity.py](../src/meta_standards_converter/metadata/source_fidelity.py), as specified above.
 - `meta_standards_converter.metadata.protocol_types.protocol_type_family`: [protocol_types.py](../src/meta_standards_converter/metadata/protocol_types.py), as specified above.
+
+<a id="geo-failure-identity-and-scoped-preparation-recovery"></a>
+## GEO failure identity and scoped preparation recovery
+
+GEO parse failures retain the XML digest, parser version and failure position. The loader can revalidate the source with its ETag or Last-Modified header. Archive guards retain the measured value and configured ceiling. An invalid declared length can fail before a body arrives. A fully downloaded archive also has a digest when a structural guard fires.
+
+`meta_standards_converter.converters.unified.repair.requests_for` identifies retryable operations in a saved attempt and binds each request to its study, sample or publication. `meta_standards_converter.converters.unified.repair.fetch_operation` retrieves the selected SRA refresh, publication record or GEO family member. `meta_standards_converter.converters.unified.repair.apply_operation` checks the returned identity and merges verified fields into the saved package. Conflicting samples and unaccounted family members keep the study unresolved. [Recovery implementation](../src/meta_standards_converter/converters/unified/repair.py)
+
+Run `pytest tests/sources/test_geo_runtime_diagnostics.py tests/sources/test_preparation_repair.py`.

@@ -24,7 +24,7 @@ For warnings, missing information, archive-specific examples and platform select
   title: GEO source fidelity and derived-file export exclusion
   anchor: geo-source-fidelity
   purpose: Explicit GEO annotations, additive enrichment, retained text, curator boundaries, detached file projection and intentional output migration.
-  keywords: verbatim, tissue, organism part, replicate, inferred factors, chemistry, barcode, derived files, raw files, TSV, submission date, text_normalization_suggestion
+  keywords: source validators, single XML parse, measured archive guards, preparation recovery, verbatim, tissue, organism part, replicate, inferred factors, chemistry, barcode, derived files, raw files, TSV, submission date, text_normalization_suggestion
   link: [Open section](codebase.md#geo-source-fidelity)
 
 - id: magetab-export-performance
@@ -696,3 +696,5 @@ canonical guide together when an interface, workflow, or contract changes.
   purpose: Pure experiment-preserving selection, versioned analysis/context roles, scalar provenance and repaired source experiment/protocol/taxonomy projection.
   keywords: MINiMLSampleSelection, select_miniml_samples, sample_role, selection_content_fingerprint, msc_sample_selection, context, closure, taxid, feature_extraction, MSC-LIVE-001, MSC-LIVE-002, MSC-LIVE-003
   link: [Open section](codebase.md#sample-selection-and-fidelity)
+
+- [GEO failure identity and scoped preparation recovery](codebase.md#geo-failure-identity-and-scoped-preparation-recovery)

@@ -31,6 +31,12 @@ class GEOMetadataSource:
         self.parser = parser if parser is not None else GEOParser(resource_profile=self.profile)
 
     def load(self, accession, *, remove_empty=True):
+        from .geo import GEOWebFetcher
+        from ..miniml.geo_parser import GEOParser
+        # Injected adapters can override either public text API.
+        if type(self.fetcher) is GEOWebFetcher and type(self.parser) is GEOParser:
+            root = self.fetcher.fetch_gse_root(accession, parser_limit=self.parser.resource_profile.max_xml_bytes)
+            return self.parser._from_validated_root(root, remove_empty=remove_empty)
         text = self.fetcher.fetch_gse_miniml(gse=accession)
         return self.parser.parse(text, remove_empty=remove_empty)
 

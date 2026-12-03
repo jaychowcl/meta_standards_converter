@@ -190,6 +190,11 @@ class HostRequestGate:
             waited += delay
             earliest = next_allowed
 
+    def cooldown_until(self, key: str) -> float:
+        """Read a service cooldown without reserving a request start."""
+        with self._locked_state(self._normalized_key(key)) as (_, state):
+            return float(state.get("cooldown_until") or 0)
+
     def defer(
         self,
         key: str,

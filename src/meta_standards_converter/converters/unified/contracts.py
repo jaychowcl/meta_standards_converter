@@ -64,11 +64,13 @@ class Diagnostic:
     curation: CurationContext | None = None
     dataset_id: str | None = None
     http_status: int | None = None
+    resource_guard: dict | None = None
     field: str | None = None
     validation_detail: dict[str, Any] | None = None
     package_index: int | None = None
     archive_files: dict[str, str] | None = None
     archive_verification: dict[str, Any] | None = None
+    source_identity: dict | None = None
 
     def to_dict(self):
         from meta_standards_converter.diagnostics import enrich
