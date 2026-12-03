@@ -540,6 +540,7 @@ class RateLimitedRequester:
     """Apply shared service pacing and process in-flight limits per HTTP host."""
 
     _host_state = {}
+    _collection_slots = threading.BoundedSemaphore(2)
     _state_lock = threading.Lock()
 
     def __init__(
@@ -594,14 +595,15 @@ class RateLimitedRequester:
     def consume(self, url, consumer, **kwargs):
         """Consume a streamed body within the existing physical retry loop."""
         response = self.get(url, _consume_response=consumer, **kwargs)
+        if getattr(response, '_msc_body_consumed', False) is True:
+            return response._msc_consumed
+        # A custom get implementation can return an ordinary unread response.
         try:
             response.raise_for_status()
-            return response._msc_consumed
-        finally:
-            # Successful consumers already close their response, including when
-            # decoding fails. Error/redirect terminal responses still need closing.
-            if not getattr(response, '_msc_body_consumed', False):
-                response.close()
+        except BaseException:
+            response.close()
+            raise
+        return consumer(response)
 
     def _request_policy(self, url: str, params: Any) -> tuple[str, float]:
         key, interval = provider_request_policy(url, params)
@@ -656,9 +658,14 @@ class RateLimitedRequester:
                     count("provider_attempts")
                     with self._metrics_lock:
                         self.provider_attempts += 1
+                    if os.environ.get('MSC_COLLECTION_BATCH') == '1':
+                        emit('provider_request_started',level='DEBUG',provider=self.service,service_key=gate_key,
+                             host=host,attempt=attempt+1,occupied_slots=state['in_flight'])
                     request_started = time.monotonic()
                     response = self._get(url, **effective)
                     response._msc_request_started_at = request_started
+                    if response.status_code == 429 and os.environ.get('MSC_COLLECTION_BATCH') == '1':
+                        emit('provider_rate_limited',level='WARNING',provider=self.service,service_key=gate_key,attempt=attempt+1)
                     if response.status_code == 429 or response.status_code in self.settings.retry_statuses:
                         delay = self._retry_delay(response=response, attempt=attempt)
                         self._host_gate.defer(gate_key, delay_seconds=delay, clock=self._wall_clock)
@@ -801,6 +808,24 @@ class RateLimitedRequester:
 
     @classmethod
     def acquire_host_slot(cls, host: str, maximum: int) -> dict[str, Any]:
+        bounded = (os.environ.get('MSC_COLLECTION_BATCH')=='1' and
+                   os.environ.get('SCIENTIFIC_PROVIDER_SHARED_LIMITS')=='atlas')
+        if bounded:
+            from ..metadata.retrieval_budget import _active, _check_cancelled
+            while not cls._collection_slots.acquire(timeout=.1):
+                _check_cancelled()
+                if _active.get():
+                    _active.get().check()
+        try:
+            state=cls._acquire_host(host,maximum)
+        except BaseException:
+            if bounded:
+                cls._collection_slots.release()
+            raise
+        return {'host_state':state,'in_flight':state['in_flight']} if bounded else state
+
+    @classmethod
+    def _acquire_host(cls,host,maximum):
         state = cls._state_for_host(host, maximum)
         with state["condition"]:
             state["max_in_flight"] = min(
@@ -818,10 +843,13 @@ class RateLimitedRequester:
         return state
 
     @staticmethod
-    def release_host_slot(state: dict[str, Any]) -> None:
+    def release_host_slot(permit: dict[str, Any]) -> None:
+        state=permit.get('host_state',permit)
         with state["condition"]:
             state["in_flight"] -= 1
             state["condition"].notify()
+        if state is not permit:
+            RateLimitedRequester._collection_slots.release()
 
     def _retry_delay(
         self, response: requests.Response | None, attempt: int

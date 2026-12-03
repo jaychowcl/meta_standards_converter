@@ -257,24 +257,35 @@ class MINiMLEnricher:
 
     @provider_boundary(provider='sra', operation='run_inventory')
     def enrich_sra(self, data: dict, *, session=None) -> dict:
-        from ..provider_issues import file_report_sample
         from ..magetab.technology import series_identity
         study = series_identity(data)
         samples = self._as_list(data.get("sample"))
+        from contextlib import nullcontext
+        from ..sources.enrichment_batch import ExperimentBatch, enabled
+        prepared = nullcontext(None)
+        if enabled() and type(self.insdc_fetcher) is INSDCWebfetcher and self.insdc_fetcher.client is None:
+            ids = [key for sample in samples if isinstance(sample,dict) for key in self._sample_accessions(sample)]
+            if len(set(ids)) > 1:
+                prepared = ExperimentBatch(self.insdc_fetcher, ids)
+        with prepared as batch:
+            self._enrich_samples(study, samples, batch, session)
+        return data
+
+    def _sample_accessions(self, sample):
+        ids = []
+        for relation in self._as_list(sample.get('relation')):
+            if isinstance(relation,dict) and str(relation.get('type') or '').lower() == 'sra':
+                ids.extend(self.insdc_fetcher.extract_sra_accessions(relation.get('target') or ''))
+        return self._dedupe(ids)
+
+    def _enrich_samples(self, study, samples, batch, session):
+        from ..provider_issues import file_report_sample
         for index, sample in enumerate(samples):
             progress(index, len(samples), "samples")
             if not isinstance(sample, dict):
                 continue
 
-            accessions = []
-            for relation in self._as_list(sample.get("relation")):
-                if not isinstance(relation, dict):
-                    continue
-                if (relation.get("type") or "").lower() != "sra":
-                    continue
-                accessions.extend(self.insdc_fetcher.extract_sra_accessions(relation.get("target") or ""))
-
-            accessions = self._dedupe(accessions)
+            accessions = self._sample_accessions(sample)
             if not accessions:
                 continue
 
@@ -289,7 +300,8 @@ class MINiMLEnricher:
                 try:
                     with file_report_sample(study, sample.get('iid')):
                         returned = retrieve_once(("runs", id(self.insdc_fetcher), accession),
-                            lambda: self.insdc_fetcher.fetch_sra_runs(accession=accession), session=session)
+                            lambda: batch.runs(accession,sample.get('iid')) if batch else
+                                self.insdc_fetcher.fetch_sra_runs(accession=accession), session=session)
                     fetched.extend(returned)
                     outcome['returned_runs'] = sorted({row['run'] for row in returned if row.get('run')})
                     complete = all(all(run.get(k) for k in ('run', 'library_strategy', 'library_source',
@@ -318,7 +330,6 @@ class MINiMLEnricher:
                 sample["ena_accession"] = self._dedupe([*self._as_list(sample.get('ena_accession')), *ena_accessions])
 
         progress(len(samples), len(samples), "samples")
-        return data
 
     @staticmethod
     def _merge_saved_runs(saved, fetched):

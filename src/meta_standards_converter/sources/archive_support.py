@@ -77,6 +77,19 @@ def publication_ids(records):
     return {r['pubmed_id'] for r in references(records) if r.get('pubmed_id')}
 
 
+def bounded_body(requester, url, params, limit):
+    """Keep the shared in-flight slot until the streamed response has been read and closed."""
+    def consume(response):
+        try:
+            response.raise_for_status()
+            return read_limited_response(response,max_bytes=limit)
+        finally:
+            response.close()
+    if isinstance(requester, RateLimitedRequester):
+        return requester.consume(url, consume, params=params, stream=True)
+    return consume(requester.get(url, params=params, stream=True))
+
+
 class ArchiveHTTP:
     def __init__(self, service, requester=None, resource_profile='standard', evidence_dir=None):
         self.profile = get_resource_profile(resource_profile)

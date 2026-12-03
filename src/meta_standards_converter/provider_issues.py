@@ -70,6 +70,16 @@ def record_file_intent(descriptor, runs):
         sink(descriptor, *owner, sorted(set(filter(None, runs))))
 
 
+@contextmanager
+def speculative_lookup():
+    """The ordinary, owner-scoped fallback records the outcome of an unsuccessful batch probe."""
+    token = _issues.set(None)
+    try:
+        yield
+    finally:
+        _issues.reset(token)
+
+
 def snapshot():
     return dict(_issues.get() or {})
 

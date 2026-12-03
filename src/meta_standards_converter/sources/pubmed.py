@@ -12,6 +12,7 @@ Fetches and parses PubMed summary metadata.
 
 from meta_standards_converter.provider_issues import provider_boundary
 import xml.etree.ElementTree as ET
+import requests
 
 from meta_standards_converter.metadata.ontology_mappings import Harmonizer
 from meta_standards_converter.helpers.request_helper import (
@@ -53,40 +54,87 @@ class PubmedWebFetcher:
     @provider_boundary(provider='pubmed', operation='publication_retrieval')
     def fetch_pubmed_summary(self, pubmed_id: str) -> ET.Element:
         url = "https://www.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
-        response = self.requester.get(
-            url,
-            params={
-                "db": "pubmed",
-                "id": pubmed_id,
-                **self.ncbi_identity.params(),
-            },
-            stream=True,
-        )
-        response.raise_for_status()
-        content = read_limited_response(
-            response,
-            max_bytes=self.resource_profile.max_xml_bytes,
-        )
+        from .archive_support import bounded_body
+        content = bounded_body(self.requester,url,
+            {"db":"pubmed","id":pubmed_id,**self.ncbi_identity.params()},self.resource_profile.max_xml_bytes)
         return parse_xml(content, max_bytes=self.resource_profile.max_xml_bytes)
 
     @provider_boundary(provider='pubmed', operation='publication_retrieval')
     def _article_xml(self, pmid):
-        response = self.requester.get("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
-            params={"db": "pubmed", "id": pmid, "retmode": "xml", **self.ncbi_identity.params()}, stream=True)
-        response.raise_for_status()
-        return read_limited_response(response, max_bytes=self.resource_profile.max_xml_bytes)
+        from .archive_support import bounded_body
+        return bounded_body(self.requester,"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
+            {"db":"pubmed","id":pmid,"retmode":"xml",**self.ncbi_identity.params()},self.resource_profile.max_xml_bytes)
+
+    def _article_batch(self, ids):
+        from .entrez_records import EntrezRecords
+        from .archive_support import ArchiveHTTP
+        profile = self.resource_profile.with_overrides({'max_xml_bytes':min(self.resource_profile.max_xml_bytes, 8 * 2**20)})
+        http = ArchiveHTTP('ncbi_eutils', self.requester, profile)
+        http.identity = self.ncbi_identity
+        return EntrezRecords(http).xml('pubmed', ids)
+
+    def article_fields_many(self, pmids):
+        """Resolve each exact PMID independently. Missing or ambiguous entries remain due."""
+        from .archive_support import chunks
+        from .enrichment_batch import ResponseCache
+        from hashlib import sha256
+        import re
+        ids = list(dict.fromkeys(pmids))
+        if not all(isinstance(i, str) and re.fullmatch(r'[1-9]\d*', i) for i in ids):
+            raise ValueError('Invalid PMID')
+        cache = ResponseCache(self.resource_profile)
+        result = {}
+        missing = []
+        for key in ids:
+            saved = cache.get('pubmed-article-v1:'+key)
+            if saved and saved.get('identifier')==key:
+                result[key] = saved
+            else:
+                missing.append(key)
+        for group in chunks(missing, 50):
+            try:
+                root = self._article_batch(group)
+            except (ValueError, ET.ParseError):
+                # The ordinary owner-specific path can still recover an oversized or damaged batch.
+                continue
+            except requests.HTTPError as error:
+                if getattr(error.response,'status_code',None) in (400,413,414):
+                    continue
+                raise
+            found = {}
+            for article in root.findall('PubmedArticle'):
+                key = article.findtext('MedlineCitation/PMID')
+                if key in group:
+                    found[key] = None if key in found else article
+            fresh = {}
+            for key in group:
+                article = found.get(key)
+                if article is not None:
+                    try:
+                        fresh[key] = self._article_fields(key,article,sha256(ET.tostring(article)).hexdigest())
+                    except ValueError:
+                        continue
+            cache.put({'pubmed-article-v1:'+k:v for k,v in fresh.items()})
+            result.update(fresh)
+        return {k:result[k] for k in ids if k in result}
 
     def article_fields(self, pmid):
         """Collect field locations from the exact PubMed article, retaining source identity."""
         import hashlib
         if not isinstance(pmid, str) or not pmid.isascii() or not pmid.isdecimal() or int(pmid) < 1:
             raise ValueError("Invalid PMID")
+        from .enrichment_batch import ResponseCache
+        cached = ResponseCache(self.resource_profile).get('pubmed-article-v1:'+pmid)
+        if cached and cached.get('identifier')==pmid:
+            return cached
         raw = self._article_xml(pmid)
         root = parse_xml(raw, max_bytes=self.resource_profile.max_xml_bytes)
         articles = [a for a in root.findall("PubmedArticle") if a.findtext("MedlineCitation/PMID") == pmid]
         if len(articles) != 1:
             raise ValueError("PubMed article identity absent or ambiguous")
-        article = articles[0]
+        return self._article_fields(pmid, articles[0], hashlib.sha256(raw).hexdigest())
+
+    def _article_fields(self, pmid, article, digest):
         values, paths = {}, {}
         def save(key, value, path):
             if value:
@@ -108,7 +156,7 @@ class PubmedWebFetcher:
                     a.findtext("LastName"),a.findtext("Suffix")))) for a in article.findall(path)]
         save("author_list", ", ".join(filter(None,authors)),path)
         return {"provider":"pubmed","identifier":pmid,"values":values,"paths":paths,
-                "source_sha256":hashlib.sha256(raw).hexdigest()}
+                "source_sha256":digest}
 
     def pubmed_summary(self, pubmed_id: str) -> tuple:
         root = self.fetch_pubmed_summary(pubmed_id=pubmed_id)

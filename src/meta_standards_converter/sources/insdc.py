@@ -87,26 +87,10 @@ class INSDCWebfetcher():
         lookup nrx accession to get nrr accessions
         '''
         url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
-        response = self.ncbi_requester.get(
-            url,
-            params={
-                "db": "sra",
-                "id": nrx,
-                "retmode": "xml",
-                **self.ncbi_identity.params(),
-            },
-            stream=True,
-        )
-        try:
-            response.raise_for_status()
-            content = read_limited_response(
-                response,
-                max_bytes=self.resource_profile.max_xml_bytes,
-            )
-        finally:
-            # An unread HTTP error or rejected body still owns the pooled
-            # connection. Release it before another sample borrows that slot.
-            response.close()
+        from .archive_support import bounded_body
+        content = bounded_body(self.ncbi_requester,url,
+            {"db":"sra","id":nrx,"retmode":"xml",**self.ncbi_identity.params()},
+            self.resource_profile.max_xml_bytes)
         root = parse_xml(
             content,
             max_bytes=self.resource_profile.max_xml_bytes,
@@ -117,10 +101,48 @@ class INSDCWebfetcher():
 
     def fetch_sra_runs(self, accession: str) -> list:
         root = (self.client or self).fetch_sra_xml(nrx=accession)
+        return self._runs_from_xml(accession, root)
+
+    def experiment_packages(self, experiments):
+        """Map exact source experiments to unique SRA packages using numeric Entrez UIDs."""
+        from .archive_support import ArchiveHTTP, identifier
+        from .entrez_records import EntrezRecords
+        if not 0 < len(experiments) <= 50 or not all(re.fullmatch(r'[SED]RX\d+', e) for e in experiments):
+            raise ValueError('Expected up to 50 experiment accessions')
+        profile = self.resource_profile.with_overrides({'max_xml_bytes': min(self.resource_profile.max_xml_bytes, 16 * 2**20)})
+        client = EntrezRecords(ArchiveHTTP('ncbi_eutils', self.ncbi_requester, profile), page_size=50)
+        term = ' OR '.join(f'{e}[ACCN]' for e in experiments)
+        client.http.identity = self.ncbi_identity
+        ids, issues = client.search(term,max_records=50)
+        if issues or len(ids) > 50 or not ids or not all(uid.isascii() and uid.isdecimal() for uid in ids):
+            return {}
+        root = client.xml('sra', ids)
+        owned = {}
+        for package in root.findall('EXPERIMENT_PACKAGE'):
+            key = identifier(package.find('EXPERIMENT'))
+            if key in experiments:
+                owned[key] = None if key in owned else package
+        return {key: p for key, p in owned.items() if p is not None}
+
+    def project_file_rows(self, project):
+        from .archive_support import ArchiveHTTP
+        from .enrichment_batch import PROJECT_FIELDS
+        if not re.fullmatch(r'[SED]RP\d+|PRJ(?:NA|EB|DB)\d+', project):
+            raise ValueError('Expected a study or project accession')
+        profile = self.resource_profile.with_overrides({'max_xml_bytes': min(self.resource_profile.max_xml_bytes, 8 * 2**20)})
+        http = ArchiveHTTP('ena_portal', self.ena_requester, profile)
+        rows = http.get('https://www.ebi.ac.uk/ena/portal/api/filereport',
+                        {'accession': project, 'result': 'read_run', 'fields': ','.join(PROJECT_FIELDS),
+                         'format': 'json', 'limit': 0}, 'json')
+        return rows if isinstance(rows,list) else []
+
+    def _runs_from_xml(self, accession, root, files=None, *, intent_recorded=False):
         from ..provider_issues import record_file_intent
-        record_file_intent(file_report_request(accession), (self._element_accession(node=run)
-                           for run in root.iterfind('.//EXPERIMENT_PACKAGE/RUN_SET/RUN')))
-        ena_fastqs_by_run = self.fetch_ena_fastq_files(accession=accession)
+        if not intent_recorded:
+            record_file_intent(file_report_request(accession), (self._element_accession(node=run)
+                               for run in root.iterfind('.//EXPERIMENT_PACKAGE/RUN_SET/RUN')))
+        from copy import deepcopy
+        ena_fastqs_by_run = self.fetch_ena_fastq_files(accession=accession) if files is None else deepcopy(files)
 
         records = []
         for package in root.findall(".//EXPERIMENT_PACKAGE"):
@@ -191,9 +213,17 @@ class INSDCWebfetcher():
             "fields": ",".join(ENA_FILE_FIELDS),
             "format": "json",
         }
-        response = self.ena_requester.get(url, params=params)
-        response.raise_for_status()
-        rows = response.json()
+        if isinstance(self.ena_requester,RateLimitedRequester):
+            import json
+            from .archive_support import bounded_body
+            rows = json.loads(bounded_body(self.ena_requester,url,params,self.resource_profile.max_xml_bytes))
+        else:
+            response = self.ena_requester.get(url, params=params)
+            try:
+                response.raise_for_status()
+                rows = response.json()
+            finally:
+                response.close()
         return rows if isinstance(rows, list) else []
 
     def fetch_ena_fastq_files(self, accession: str) -> dict:
@@ -235,7 +265,15 @@ class INSDCWebfetcher():
         expected = set(expected_runs)
         if not expected or descriptor != file_report_request(descriptor.get('accession')):
             raise ValueError("Invalid ENA file-report request")
-        rows = self.fetch_ena_file_report(descriptor['accession'])
+        from .enrichment_batch import ResponseCache, files_key
+        cached = ResponseCache(self.resource_profile).get(files_key(descriptor['accession'],expected))
+        if (cached and cached['proof']['experiment']==descriptor['accession']
+                and set(cached['proof']['rows'])==expected and set(cached['files'])==expected):
+            return cached['files']
+        return self.verified_file_rows(self.fetch_ena_file_report(descriptor['accession']), expected)
+
+    def verified_file_rows(self, rows, expected_runs):
+        expected = set(expected_runs)
         result = {}
         for row in rows:
             if not isinstance(row, dict) or row.get('run_accession') not in expected:
