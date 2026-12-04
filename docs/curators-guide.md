@@ -49,6 +49,12 @@ In a new terminal, run `conda activate msconverter` first. Copy the command belo
 msc-convert SRP224376 --out-type magetab --magetab-view curator --out magetabs -v
 ```
 
+<a id="forcing-a-platform"></a>
+
+### Force a platform handler
+
+Add `--platform-handler NAME` to your command, using a name from the [curator reference](curators-reference.md#forcing-a-platform).
+
 <a id="reading-conversion-results"></a>
 
 ## Open the results
@@ -68,7 +74,6 @@ The terminal lists the files it saved and anything you need to check.
 <a id="enrichment-presets"></a>
 <a id="finding-metadata-that-needs-curation"></a>
 <a id="curation-warnings"></a>
-<a id="forcing-a-platform"></a>
 <a id="additional-options"></a>
 
 For help with warnings and missing information, see the [curator reference](curators-reference.md).
