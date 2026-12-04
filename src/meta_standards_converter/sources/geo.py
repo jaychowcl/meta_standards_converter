@@ -168,11 +168,32 @@ class GEOWebFetcher:
             value = prior.get(field) if same_parser else None
             if isinstance(value, str) and 0 < len(value) <= 256 and value.isascii() and value.isprintable():
                 headers[header] = value
-        response = self.requester.get(url, stream=True, **({"headers":headers} if headers else {}))
-        if headers and response.status_code == 304:
-            response.close()
-            remember(prior)
-            raise _unchanged_parse_error(prior)
+        from .geo_cache import GeoArchiveCache
+        cache = GeoArchiveCache(gse,self.resource_profile)
+        with cache.entry() as (cached, validators):
+            # A saved parse failure has its own validator and retry policy.
+            prior_headers = bool(headers)
+            if not prior_headers:
+                headers.update(validators)
+            def consume(response):
+                try:
+                    if headers and response.status_code == 304:
+                        if prior_headers:
+                            remember(prior)
+                            raise _unchanged_parse_error(prior)
+                        encoded = self._archive_xml(cached,gse)
+                        return self._decode_xml(encoded,gse,parser_limit,same_parser,prior,remember,response)
+                    return self._download(response,gse,parser_limit,same_parser,prior,remember,cache,started)
+                finally:
+                    close=getattr(response,'close',None)
+                    if callable(close):
+                        close()
+            options = {'headers':headers} if headers else {}
+            if isinstance(self.requester,RateLimitedRequester):
+                return self.requester.consume(url,consume,stream=True,**options)
+            return consume(self.requester.get(url,stream=True,**options))
+
+    def _download(self,response,gse,parser_limit,same_parser,prior,remember,cache,started):
         response.raise_for_status()
         raw_length = response.headers.get("Content-Length")
         if raw_length in (None, ""):
@@ -196,70 +217,84 @@ class GEOWebFetcher:
                 max_bytes=self.resource_profile.max_compressed_archive_bytes,
             )
             archive.flush()
-            with tarfile.open(name=archive.name, mode="r|gz") as tar:
-                expected_name = f"{gse}_family.xml"
-                xml_limit = min(
-                    self.resource_profile.max_xml_bytes,
-                    self.resource_profile.max_expanded_archive_bytes,
-                )
-                seen_names: set[str] = set()
-                expanded_bytes = 0
-                member_count = 0
-                encoded: bytes | None = None
-                for member in tar:
-                    member_count += 1
-                    if member_count > MAX_GEO_ARCHIVE_MEMBERS:
-                        raise MeasuredSizeLimit("archive_member_count", member_count, MAX_GEO_ARCHIVE_MEMBERS,
-                            "GEO archive exceeds the member-count limit."
-                        )
-                    member_name = _normalise_archive_member_name(member.name)
-                    if member_name in seen_names:
-                        raise GEOArchiveFormatError(
-                            "GEO archive contains a duplicate member."
-                        )
-                    seen_names.add(member_name)
+            if archive_bytes != declared_bytes:
+                raise GEOArchiveFormatError("GEO archive body length differs from Content-Length.")
+            archive.seek(0)
+            encoded = self._archive_xml(archive,gse)
+            result = self._decode_xml(encoded,gse,parser_limit,same_parser,prior,remember,response)
+            cache.save(archive,response.headers,archive_bytes)
+        logger.info("GEO MINiML fetch completed accession=%s archive_bytes=%s xml_bytes=%s elapsed_seconds=%.3f",
+                    gse,archive_bytes,len(encoded),time.monotonic()-started)
+        return result
 
-                    if not (member.isdir() or member.isfile()):
-                        raise GEOArchiveFormatError(
-                            "GEO archive contains a link or unsafe member type."
-                        )
-                    if member.isdir():
-                        continue
-                    if member.size < 0:
-                        raise GEOArchiveFormatError("GEO archive member has an invalid size.")
-                    expanded_bytes += member.size
-                    if (
-                        expanded_bytes
-                        > self.resource_profile.max_expanded_archive_bytes
-                    ):
-                        raise MeasuredSizeLimit("expanded_archive", expanded_bytes, self.resource_profile.max_expanded_archive_bytes,
-                            "GEO archive exceeds the expanded-byte limit."
-                        )
-                    if member_name.casefold().endswith(".xml"):
-                        if member_name != expected_name:
-                            raise GEOArchiveFormatError(
-                                "GEO archive contains an unexpected XML member."
-                            )
-                        if member.size > xml_limit:
-                            raise MeasuredSizeLimit("xml_member", member.size, xml_limit,
-                                "GEO XML member exceeds the "
-                                f"{xml_limit} byte expanded limit."
-                            )
-                        miniml_file = tar.extractfile(member)
-                        if miniml_file is None:
-                            raise GEOArchiveFormatError(
-                                "GEO archive XML member could not be read."
-                            )
-                        encoded = miniml_file.read(xml_limit + 1)
-                        if len(encoded) > xml_limit:
-                            raise MeasuredSizeLimit("xml_member", len(encoded), xml_limit,
-                                "GEO XML member exceeds the "
-                                f"{xml_limit} byte expanded limit."
-                            )
-                if encoded is None:
-                    raise GEOArchiveFormatError(
-                        "GEO archive is missing the expected XML member."
+    def _archive_xml(self,archive,gse):
+        with tarfile.open(fileobj=archive, mode="r|gz") as tar:
+            expected_name = f"{gse}_family.xml"
+            xml_limit = min(
+                self.resource_profile.max_xml_bytes,
+                self.resource_profile.max_expanded_archive_bytes,
+            )
+            seen_names: set[str] = set()
+            expanded_bytes = 0
+            member_count = 0
+            encoded: bytes | None = None
+            for member in tar:
+                member_count += 1
+                if member_count > MAX_GEO_ARCHIVE_MEMBERS:
+                    raise MeasuredSizeLimit("archive_member_count", member_count, MAX_GEO_ARCHIVE_MEMBERS,
+                        "GEO archive exceeds the member-count limit."
                     )
+                member_name = _normalise_archive_member_name(member.name)
+                if member_name in seen_names:
+                    raise GEOArchiveFormatError(
+                        "GEO archive contains a duplicate member."
+                    )
+                seen_names.add(member_name)
+
+                if not (member.isdir() or member.isfile()):
+                    raise GEOArchiveFormatError(
+                        "GEO archive contains a link or unsafe member type."
+                    )
+                if member.isdir():
+                    continue
+                if member.size < 0:
+                    raise GEOArchiveFormatError("GEO archive member has an invalid size.")
+                expanded_bytes += member.size
+                if (
+                    expanded_bytes
+                    > self.resource_profile.max_expanded_archive_bytes
+                ):
+                    raise MeasuredSizeLimit("expanded_archive", expanded_bytes, self.resource_profile.max_expanded_archive_bytes,
+                        "GEO archive exceeds the expanded-byte limit."
+                    )
+                if member_name.casefold().endswith(".xml"):
+                    if member_name != expected_name:
+                        raise GEOArchiveFormatError(
+                            "GEO archive contains an unexpected XML member."
+                        )
+                    if member.size > xml_limit:
+                        raise MeasuredSizeLimit("xml_member", member.size, xml_limit,
+                            "GEO XML member exceeds the "
+                            f"{xml_limit} byte expanded limit."
+                        )
+                    miniml_file = tar.extractfile(member)
+                    if miniml_file is None:
+                        raise GEOArchiveFormatError(
+                            "GEO archive XML member could not be read."
+                        )
+                    encoded = miniml_file.read(xml_limit + 1)
+                    if len(encoded) > xml_limit:
+                        raise MeasuredSizeLimit("xml_member", len(encoded), xml_limit,
+                            "GEO XML member exceeds the "
+                            f"{xml_limit} byte expanded limit."
+                        )
+            if encoded is None:
+                raise GEOArchiveFormatError(
+                    "GEO archive is missing the expected XML member."
+                )
+        return encoded
+
+    def _decode_xml(self,encoded,gse,parser_limit,same_parser,prior,remember,response):
         limit = self.resource_profile.max_xml_bytes
         if parser_limit is not None:
             limit = min(limit, parser_limit)
@@ -282,14 +317,6 @@ class GEOWebFetcher:
             raise
         if remember and prior:
             remember(None)
-
-        logger.info(
-            "GEO MINiML fetch completed accession=%s archive_bytes=%s xml_bytes=%s elapsed_seconds=%.3f",
-            gse,
-            archive_bytes,
-            len(encoded),
-            time.monotonic() - started,
-        )
 
         return root if parser_limit is not None else encoded.decode("utf-8")
 

@@ -24,7 +24,7 @@ class EntrezRecords:
     def __init__(self, http, page_size=10000):
         self.http, self.page_size = http, page_size
 
-    def search(self, term, db='sra'):
+    def search(self, term, db='sra', *, max_records=None):
         ids, issues, start, count = [], SearchIssues(), 0, None
         history = {}
         while count is None or start < count:
@@ -37,6 +37,8 @@ class EntrezRecords:
                 if result.get('errorlist', {}).get('fieldsnotfound'):
                     raise ValueError('Unsupported Entrez search field')
                 count = int(result['count'])
+                if max_records is not None and count > max_records:
+                    raise ValueError('Entrez inventory exceeds the requested batch bound')
                 page = result['idlist']
                 if count < 0 or not isinstance(page, list) or any(not isinstance(uid, str) for uid in page):
                     raise ValueError('Invalid Entrez inventory')

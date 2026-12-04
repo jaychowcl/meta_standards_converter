@@ -697,4 +697,4 @@ canonical guide together when an interface, workflow, or contract changes.
   keywords: MINiMLSampleSelection, select_miniml_samples, sample_role, selection_content_fingerprint, msc_sample_selection, context, closure, taxid, feature_extraction, MSC-LIVE-001, MSC-LIVE-002, MSC-LIVE-003
   link: [Open section](codebase.md#sample-selection-and-fidelity)
 
-- Find the collection evidence states, missing citation fields, run inventory gaps and exact PubMed article recovery in [GEO failure identity and scoped preparation recovery](codebase.md#geo-failure-identity-and-scoped-preparation-recovery).
+- [GEO failure identity and scoped preparation recovery](codebase.md#geo-failure-identity-and-scoped-preparation-recovery) covers collection evidence states, missing citation fields, run inventory gaps, exact PubMed article recovery and same-sample curation. It also describes experiment and project batching and cache revalidation.
