@@ -45,7 +45,7 @@ For warnings, missing information, archive-specific examples and platform select
   title: Curator guide
   anchor: unified-cli-guide
   purpose: Short Markdown and Word guides for installing or updating MSC and converting a study, with a reference for warnings, archive examples and platform selection.
-  keywords: msc-convert, installation, upgrade, GEO, ArrayExpress, SRA, ENA, DDBJ, MAGETAB, platform-handler, magetab-view, curator SDRF, FASTQ inventory, AEExperimentType, original IDF and SDRF, ENA fallback
+  keywords: msc-convert, installation, upgrade, GEO, ArrayExpress, SRA, ENA, DDBJ, MAGETAB, platform-handler, magetab-view, curator SDRF, FASTQ inventory, Unclassified File, Array Data File, Agilent Feature Extraction, msc_sample, msc_channel, GSE351836, AEExperimentType, original IDF and SDRF, ENA fallback
   link: [Open section](codebase.md#unified-cli-guide); [Choosing the SDRF view](curators-reference.md#magetab-curator-view)
 
 - id: unified-converter

@@ -144,12 +144,15 @@ class AEConstructor:
         if sdrf_index is None:
             raise ValueError("IDF does not contain an SDRF File row.")
         idf[sdrf_index] = ["SDRF File", sdrf, *idf[sdrf_index][2:]]
-        return self._finalize(data, idf)
+        return self._finalize(data, idf, curator=plan.magetab_view == 'curator')
 
-    def _finalize(self, data, idf):
+    def _finalize(self, data, idf, *, curator=False):
         from .accession_rows import expand_secondary_accession_rows
         result = IDFConstructor()._move_comment_rows_to_bottom(
             expand_secondary_accession_rows(overlay_miniml_semantics(data, idf)))
+        if curator:
+            from .curator_view import unclassified_file_comment
+            result = [row for row in result if not (row and unclassified_file_comment(row[0]))]
         if data.get('source', {}).get('format') in ('ENA', 'SRA'):
             from .native_file_selection import prune_empty_file_columns
             for row in result:

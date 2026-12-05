@@ -5947,6 +5947,7 @@ Native semantic helpers (internal implementation contracts):
 - `meta_standards_converter.magetab.native_file_selection.acquisition_layout` and `meta_standards_converter.magetab.native_file_selection.read_slot` identify the supplied layout and distinguish mates, lanes and index reads.
 - `meta_standards_converter.magetab.curator_view.uncovered_files` retains inventory files without a covered primary representation.
 - `meta_standards_converter.magetab.curator_view.curate_document` applies the curator view to aligned SDRF occurrences before globally empty column groups are removed.
+- `meta_standards_converter.magetab.curator_view.unclassified_file_comment` matches plain and platform-qualified fallback labels for both curator documents.
 - `meta_standards_converter.magetab.native_file_selection.source_annotations`
 - `meta_standards_converter.magetab.native_file_selection.primary_sets`
 - `meta_standards_converter.magetab.native_file_selection.prune_empty_file_columns`
@@ -7029,6 +7030,9 @@ keeps source occurrences separate from resolved download assets:
 `meta_standards_converter.metadata.file_resolution.format_name`,
 `meta_standards_converter.metadata.file_resolution.field_value`,
 `meta_standards_converter.metadata.file_resolution.classify`,
+`meta_standards_converter.metadata.file_resolution.file_verification`,
+`meta_standards_converter.metadata.file_resolution.verified_agilent_file`,
+`meta_standards_converter.metadata.file_resolution.complete_verified_array_paths`,
 `meta_standards_converter.metadata.file_resolution.origin`,
 `meta_standards_converter.metadata.file_resolution.ena_read_role`,
 `meta_standards_converter.metadata.file_resolution.checksums`,
@@ -7475,6 +7479,16 @@ annotations on an omitted file are moved to a retained assay or source carrier.
 Source-authored prose mentioning a filename remains intact. This projection only
 changes the private export view; x2json and saved canonical JSON retain every file.
 Canonical paths and fallback handlers receive the same policy before column planning.
+
+During online GEO preparation, `meta_standards_converter.metadata.geo_array_files.candidates`
+selects unresolved text files owned by an Agilent array sample.
+`meta_standards_converter.metadata.geo_array_files.verify_files` reads a bounded prefix.
+The supplement link keeps its deposited type and records the verification status,
+matched foreground fields or failure reason, original URI and any supplied checksum
+in `extensions.msc_file_verification`. Workflow preparation uses successful checks
+to complete earlier generated GEO paths at the owning scan. The curator projection
+filters unresolved file columns and filters IDF rows after applying series comments.
+See the [file and channel example](curators-reference.md#magetab-curator-view).
 
 `MAGETabWriter` replaces each tab or line-break sequence with one space at final TSV
 serialization; other whitespace is retained. Rendering and protocol registration

@@ -34,8 +34,11 @@ def prepare_workflows(package, *, platform_handler=None):
     data = package.to_mapping()
     from ..miniml.archive_paths import complete_native_paths
     complete_native_paths(data)
-    from .file_resolution import complete_path_files
+    from .file_resolution import complete_path_files, complete_verified_array_paths
     complete_path_files(data)
+    from .reconciliation import provider
+    if data['series'].get('assay_paths') and provider(data) == 'GEO':
+        complete_verified_array_paths(data)
     if data.get('series', {}).get('assay_paths') or not data.get('sample'):
         return _prepared(package, data)
 

@@ -19,6 +19,8 @@ import re
 import json
 from urllib.parse import urlsplit
 
+AGILENT_FOREGROUND_FIELDS = frozenset({'gMedianSignal', 'rMedianSignal', 'gMeanSignal', 'rMeanSignal'})
+
 
 def structural_uri(value):
     """Remove XML/TSV framing whitespace without changing literal URI contents."""
@@ -54,6 +56,24 @@ def field_value(key, value):
     return value
 
 
+def file_verification(record):
+    """Read portable header evidence only for the recorded URL and source checksum."""
+    extensions = record.get('extensions')
+    evidence = extensions.get('msc_file_verification') if isinstance(extensions, Mapping) else None
+    uri = structural_uri(record.get('value'))
+    if isinstance(evidence, Mapping) and uri and evidence.get('uri') == uri and evidence.get('checksum') == record.get('checksum'):
+        return evidence
+    return {}
+
+
+def verified_agilent_file(record):
+    evidence = file_verification(record)
+    return (evidence.get('status') == 'verified' and evidence.get('format') == 'Agilent Feature Extraction'
+            and isinstance(evidence.get('foreground_fields'), (list, tuple))
+            and any(isinstance(field, str) and field in AGILENT_FOREGROUND_FIELDS
+                    for field in evidence['foreground_fields']))
+
+
 def classify(value):
     """Explicit role/format precedes a conservative filename fallback."""
     record = value if isinstance(value, Mapping) else {'value': value}
@@ -69,6 +89,8 @@ def classify(value):
         return 'array_raw'
     if known in {'mtx', 'h5ad', 'chp'}:
         return 'matrix_or_derived'
+    if kind in {'', 'txt'} and verified_agilent_file(record):
+        return 'array_raw'
     if kind and kind not in {'txt', 'tsv', 'csv', 'h5', 'hdf5', 'supplementary', 'raw'}:
         return 'supplementary'
     # A generic text/container suffix does not establish that a file is derived.
@@ -186,6 +208,52 @@ def download_assets(records):
             identity = (uri, checksum, facts)
             grouped.setdefault(identity, []).append(index)
     return tuple(FileAsset(uri, checksum, tuple(indices)) for (uri, checksum, _), indices in grouped.items())
+
+
+def complete_verified_array_paths(data):
+    """Upgrade file comments on earlier MSC-generated GEO paths at their original scan."""
+    files = {}
+    for sample in data.get('sample', []):
+        links = [*sample.get('supplementary_data', []), *sample.get('raw_data', [])]
+        verified = {structural_uri(link['value']) for link in links
+                    if verified_agilent_file(link) and classify(link) == 'array_raw'}
+        if verified:
+            files[sample['iid']] = ([structural_uri(link.get('value')) for link in links], verified)
+    if not files:
+        return
+    resolved_warnings = set()
+    for path in data['series'].get('assay_paths', []):
+        if not any(c.get('name') == 'msc_workflow_origin' and str(c.get('value')).casefold() in {'generated:geo', 'generated:geo miniml'}
+                   for c in path.get('comments', [])):
+            continue
+        steps = path['steps']
+        owners = [s for s in steps if s['kind'] == 'source']
+        scans = [i for i, s in enumerate(steps) if s['kind'] == 'scan']
+        if len(owners) != 1 or owners[0].get('sample_ref') not in files or len(scans) != 1:
+            continue
+        source = owners[0]
+        sid = source['sample_ref']
+        ordered, verified = files[sid]
+        comments = source.get('comments', [])
+        promoted = {structural_uri(c.get('value')) for c in comments if c.get('name') == 'Unclassified File'} & verified
+        if not promoted:
+            continue
+        source['comments'] = [c for c in comments if not (c.get('name') == 'Unclassified File'
+                                                          and structural_uri(c.get('value')) in promoted)]
+        # Preserve existing file nodes, including their annotations and order.
+        position = scans[0] + 1
+        existing = {s.get('name') for s in steps if s['kind'] == 'array_data_file'}
+        for uri in ordered:
+            if position < len(steps) and steps[position]['kind'].endswith('_file') and steps[position].get('name') == uri:
+                position += 1
+            elif uri in promoted and uri not in existing:
+                steps.insert(position, {'kind': 'array_data_file', 'name': uri})
+                existing.add(uri)
+                position += 1
+        resolved_warnings.update(f'Sample {sid} file role unresolved: {uri}' for uri in promoted)
+    preparation = data.get('extensions', {}).get('msc_workflow_preparation', {})
+    if resolved_warnings and 'warnings' in preparation:
+        preparation['warnings'] = [w for w in preparation['warnings'] if w not in resolved_warnings]
 
 
 def complete_path_files(data):

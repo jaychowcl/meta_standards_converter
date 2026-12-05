@@ -226,6 +226,15 @@ class MetadataPreparation:
         run("linked_metadata", linked_applicable, lambda p: self._linked(p, provider, links))
         run("parent_publications", provider == "geo", self._parent_publications)
         run("standard", True, lambda p: self._standard(p, provider, records, identity))
+        if provider == 'geo' and policy.allows('geo_array_files'):
+            from meta_standards_converter.metadata.geo_array_files import candidates, verify_files
+            files = list(candidates(package))
+            if files:
+                from meta_standards_converter.helpers.request_helper import RateLimitedRequester, RequestSettings
+                requester = context.service('geo_file_requester', lambda: RateLimitedRequester(
+                    service='geo_ftp', settings=RequestSettings.from_resource_profile(context.profile, max_retries=0)))
+                run('geo_array_files', True, lambda p: verify_files(
+                    p, files, requester, context.session, context.profile.read_timeout_seconds))
         from meta_standards_converter.metadata.workflows import prepare_workflows
         from meta_standards_converter.metadata.integrity import assess_integrity, qualifier_ownership
         prepared = prepare_workflows(package, platform_handler=context.output_options.get("platform_handler"))

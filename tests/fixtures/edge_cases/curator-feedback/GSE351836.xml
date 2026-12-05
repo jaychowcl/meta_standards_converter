@@ -1,0 +1,78 @@
+<?xml version='1.0' encoding='utf-8'?>
+<MINiML xmlns="http://www.ncbi.nlm.nih.gov/geo/info/MINiML" version="0.5.0">
+  <Platform iid="GPL4134">
+    <Title>Agilent-014868 Whole Mouse Genome Microarray 4x44K G4122F (Feature Number version)</Title>
+    <Accession database="GEO">GPL4134</Accession>
+    <Technology>in situ oligonucleotide</Technology>
+    <Manufacturer>Agilent Technologies</Manufacturer>
+    <Supplementary-Data type="TXT">ftp://ftp.ncbi.nlm.nih.gov/geo/platforms/GPL4nnn/GPL4134/suppl/GPL4134_old_annotations.txt.gz</Supplementary-Data>
+  </Platform>
+  <Sample iid="GSM10144894">
+    <Title>Gene expression profiles of epicardial adipose tissue and epididymal white adipose tissue of male obese db/db mice. Exp1</Title>
+    <Accession database="GEO">GSM10144894</Accession>
+    <Type>RNA</Type>
+    <Channel-Count>2</Channel-Count>
+    <Channel position="1">
+      <Source>epicardial</Source>
+      <Organism taxid="10090">Mus musculus</Organism>
+      <Characteristics tag="tissue">epicardial</Characteristics>
+      <Characteristics tag="strain">obese db/db</Characteristics>
+      <Characteristics tag="Sex">male</Characteristics>
+      <Characteristics tag="age">10-week-old</Characteristics>
+      <Molecule>total RNA</Molecule>
+      <Label>Cy3</Label>
+    </Channel>
+    <Channel position="2">
+      <Source>epididymal</Source>
+      <Organism taxid="10090">Mus musculus</Organism>
+      <Characteristics tag="tissue">epididymal</Characteristics>
+      <Characteristics tag="strain">obese db/db</Characteristics>
+      <Characteristics tag="Sex">male</Characteristics>
+      <Characteristics tag="age">10-week-old</Characteristics>
+      <Molecule>total RNA</Molecule>
+      <Label>Cy5</Label>
+    </Channel>
+    <Scan-Protocol>Scanned on an Agilent G2565BA scanner.</Scan-Protocol>
+    <Data-Processing>Images were quantified using Agilent Feature Extraction Software (version 9.5).</Data-Processing>
+    <Platform-Ref ref="GPL4134" />
+    <Supplementary-Data type="TXT">ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM10144nnn/GSM10144894/suppl/GSM10144894_US14702392_251486837979_1_1.txt.gz</Supplementary-Data>
+  </Sample>
+  <Sample iid="GSM10144895">
+    <Title>Gene expression profiles of epicardial adipose tissue and epididymal white adipose tissue of male obese db/db mice. Exp2</Title>
+    <Accession database="GEO">GSM10144895</Accession>
+    <Type>RNA</Type>
+    <Channel-Count>2</Channel-Count>
+    <Channel position="1">
+      <Source>epididymal</Source>
+      <Organism taxid="10090">Mus musculus</Organism>
+      <Characteristics tag="tissue">epididymal</Characteristics>
+      <Characteristics tag="strain">obese db/db</Characteristics>
+      <Characteristics tag="Sex">male</Characteristics>
+      <Characteristics tag="age">10-week-old</Characteristics>
+      <Molecule>total RNA</Molecule>
+      <Label>Cy3</Label>
+    </Channel>
+    <Channel position="2">
+      <Source>epicardial</Source>
+      <Organism taxid="10090">Mus musculus</Organism>
+      <Characteristics tag="tissue">epicardial</Characteristics>
+      <Characteristics tag="strain">obese db/db</Characteristics>
+      <Characteristics tag="Sex">male</Characteristics>
+      <Characteristics tag="age">10-week-old</Characteristics>
+      <Molecule>total RNA</Molecule>
+      <Label>Cy5</Label>
+    </Channel>
+    <Scan-Protocol>Scanned on an Agilent G2565BA scanner.</Scan-Protocol>
+    <Data-Processing>Images were quantified using Agilent Feature Extraction Software (version 9.5).</Data-Processing>
+    <Platform-Ref ref="GPL4134" />
+    <Supplementary-Data type="TXT">ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM10144nnn/GSM10144895/suppl/GSM10144895_US14702392_251486837979_1_2.txt.gz</Supplementary-Data>
+  </Sample>
+  <Series iid="GSE351836">
+    <Title>The epicardial adipose tissue transcriptome reveals molecular signatures distinct from those of visceral adipose tissue in mice</Title>
+    <Accession database="GEO">GSE351836</Accession>
+    <Type>Expression profiling by array</Type>
+    <Sample-Ref ref="GSM10144894" />
+    <Sample-Ref ref="GSM10144895" />
+    <Supplementary-Data type="TAR">ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE351nnn/GSE351836/suppl/GSE351836_RAW.tar</Supplementary-Data>
+  </Series>
+</MINiML>

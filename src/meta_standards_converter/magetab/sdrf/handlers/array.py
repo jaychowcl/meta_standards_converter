@@ -98,14 +98,21 @@ class _ArraySDRFHandler(_BaseSDRFHandler):
         files = self.supplementary_records(sample=sample)
         raw_count = 0
         derived_count = 0
-        from ....metadata.file_resolution import structural_uri
+        from ....metadata.file_resolution import structural_uri, verified_agilent_file
+        verified_urls = set()
         for record in files:
             data_file = structural_uri(record['value'])
             file_class = classify_file(record)
             if file_class == "array_raw":
+                verified = verified_agilent_file(record)
+                if verified:
+                    if data_file in verified_urls:
+                        continue
+                    verified_urls.add(data_file)
                 raw_count += 1
                 kind = "Image File" if normalized_extension(data_file) in {".tif", ".tiff"} else "Array Data File"
-                nodes.append(self.file_node(kind=kind, value=data_file))
+                # The GEO measurement URL is already the complete Array Data File cell.
+                nodes.append(self.file_node(kind=kind, value=data_file, include_ftp_comment=not verified))
             elif file_class == "matrix_or_derived":
                 derived_count += 1
                 nodes.append(self.file_node(kind="Derived Array Data Matrix File", value=data_file))

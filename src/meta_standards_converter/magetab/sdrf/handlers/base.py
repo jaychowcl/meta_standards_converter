@@ -425,9 +425,10 @@ class _BaseSDRFHandler(SDRFRenderer):
             return value
         return None
 
-    def file_node(self, kind: str, value: str | None, attrs: list[SDRFAttr] | None = None) -> SDRFNode:
+    def file_node(self, kind: str, value: str | None, attrs: list[SDRFAttr] | None = None, *,
+                  include_ftp_comment: bool = True) -> SDRFNode:
         attrs = attrs or []
-        ftp = self.arrayexpress_ftp(value)
+        ftp = self.arrayexpress_ftp(value) if include_ftp_comment else None
         if ftp and not any(attr.label in {"Comment[ArrayExpress FTP file]", "Comment[Derived ArrayExpress FTP file]"} for attr in attrs):
             label = "Comment[Derived ArrayExpress FTP file]" if kind.startswith("Derived") else "Comment[ArrayExpress FTP file]"
             attrs.append(SDRFAttr(label=label, value=ftp))

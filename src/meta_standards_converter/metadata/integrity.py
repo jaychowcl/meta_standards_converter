@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 import re
 
 from ..converters.unified.contracts import Diagnostic, CurationContext
-from .file_resolution import classify, structural_uri, download_assets
+from .file_resolution import classify, structural_uri, download_assets, file_verification
 
 
 def _data(package):
@@ -175,8 +175,11 @@ def assess_integrity(package):
         for field in ('raw_data', 'supplementary_data'):
             for j, record in enumerate(sample.get(field, [])):
                 if classify(record) == 'supplementary' and (record.get('value') or record.get('uri')):
-                    issue('file_role', 'File link retained with unknown role; raw/derived status requires evidence.',
-                          f'/sample/{i}/{field}/{j}')
+                    message = 'File link retained with unknown role; raw/derived status requires evidence.'
+                    evidence = file_verification(record)
+                    if evidence.get('status') in ('inconclusive', 'unavailable') and evidence.get('reason'):
+                        message += ' ' + str(evidence['reason'])
+                    issue('file_role', message, f'/sample/{i}/{field}/{j}')
         for j, run in enumerate(sample.get('sra_run', [])):
             for record in run.get('fastq_files', []):
                 if str(run.get('library_layout', '')).upper() == 'SINGLE' and record.get('read_role') == 'paired':
