@@ -12,6 +12,7 @@ This module operates only on the constructor's private export copy. Stored
 MINiML keeps every file occurrence. Derived files remain explicit workflow nodes.
 """
 from copy import deepcopy
+from collections import Counter, defaultdict
 from ._performance import measured_phase, work
 import json
 import re
@@ -227,7 +228,6 @@ def _complete_branches(paths, sample_ids, raw_inventories=None):
 
 def project_library_names(data):
     """Bind a source-supplied library to the identified sample, experiment and run."""
-    from collections import defaultdict
     from ..metadata.archive_workflows import path_ids
     by_run, by_experiment = defaultdict(set), defaultdict(set)
     for sample in data.get('sample', []):
@@ -265,6 +265,45 @@ def project_library_names(data):
                    action='Review the library_name values on the recorded sample runs.')
         if len(names) == 1 and not any(c['name'] == 'LIBRARY_NAME' for c in assay.get('comments', [])):
             assay.setdefault('comments', []).append({'name': 'LIBRARY_NAME', 'value': next(iter(names))})
+
+
+def _ena_submitted_names(data):
+    """Place the submitted inventory on its scan, independent of the selected FASTQ rows."""
+    from ..metadata.archive_workflows import path_ids
+    from ..metadata.file_resolution import origin
+
+    by_run = defaultdict(dict)
+    for sample in data.get('sample', []):
+        for run in sample.get('sra_run', []):
+            if not run.get('run'):
+                continue
+            files = by_run[sample['iid'], run['run']].setdefault(run.get('experiment'), {})
+            for file in run.get('files') or run.get('fastq_files', []):
+                name = file.get('filename')
+                # Packages from earlier versions retain the ENA submission role.
+                if name and (file.get('source_field') == 'submitted_ftp' or origin(file) == 'submitted'):
+                    files[name, file.get('uri') or ''] = None
+            legacy_name = run.get('submitted_file_name')
+            if legacy_name and not any(name == legacy_name for name, _ in files):
+                files[legacy_name, ''] = None
+    for path in data['series'].get('assay_paths', []):
+        owners = {s['sample_ref'] for s in path['steps'] if s.get('sample_ref')}
+        scans = [s for s in path['steps'] if s['kind'] == 'scan']
+        identifiers = path_ids(path, exact=True)
+        runs = {v for v in identifiers if is_run(v)}
+        if len(owners) != 1 or len(scans) != 1 or len(runs) != 1:
+            continue
+        experiments = by_run.get((next(iter(owners)), next(iter(runs))), {})
+        declared = identifiers - runs
+        if len(experiments) != 1 or (declared and declared != set(experiments)):
+            continue
+        comments = scans[0].setdefault('comments', [])
+        present = Counter(c.get('value') for c in comments if c.get('name') == 'SUBMITTED_FILE_NAME')
+        for name, uri in next(iter(experiments.values())):
+            if present[name]:
+                present[name] -= 1
+            else:
+                comments.extend(_comments({'NAME': name, 'URI': uri}, 'SUBMITTED_FILE_', fixed=True))
 
 
 @measured_phase("magetab_file_projection")
@@ -416,3 +455,5 @@ def project_native_files(data, *, curator=False):
             if bound:
                 seen.add(identity)
         series['assay_paths'] = unique
+    if curator and data['source']['format'].upper() == 'ENA':
+        _ena_submitted_names(data)

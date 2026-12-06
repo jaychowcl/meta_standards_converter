@@ -16,7 +16,7 @@ canonical handoff by stable anchor, purpose and search keywords.
 ## Curator guide
 
 Install or update MSC, convert a study and open its IDF and SDRF with the [short curator guide](curators-guide.md) or [Word handout](curators-guide.docx).
-The [curator reference](curators-reference.md) covers warnings, missing information, archive examples and platform selection. For processed files, submitted names, native scope and optional row repair, see [source-preserving curator exports](curators-reference.md#source-preserving-curator).
+The [curator reference](curators-reference.md) covers warnings, missing information, archive examples and platform selection. For GEO series files in the IDF, ENA submitted filenames on SDRF runs, processed files, native scope and optional row repair, see [source-preserving curator exports](curators-reference.md#source-preserving-curator).
 
 ## Canonical routes
 

@@ -6392,7 +6392,7 @@ Supporting mapping helpers (no network or shared converter orchestration):
 | --- | --- |
 | `meta_standards_converter.metadata.archive_workflows.remap_references` | `remap_references(value, mappings)` |
 | `meta_standards_converter.metadata.archive_workflows.merge_declarations` | `merge_declarations(data, extra, namespace)` |
-| `meta_standards_converter.metadata.archive_workflows.path_ids` | `path_ids(path)` |
+| `meta_standards_converter.metadata.archive_workflows.path_ids` | `path_ids(path, *, exact=False)` |
 | `meta_standards_converter.metadata.archive_workflows.compatible` | `compatible(scope, native)` |
 | `meta_standards_converter.metadata.archive_workflows.is_file` | `is_file(step)` |
 | `meta_standards_converter.metadata.archive_workflows.file_node` | `file_node(file, kind='array_data_file')` |
@@ -7519,7 +7519,9 @@ outside the original benchmark; historical checkpoints and downloaded curation s
 Internal interfaces at this boundary:
 
 - `meta_standards_converter.magetab.export_files.prepare_export_files` removes derived
-  canonical nodes and generated file comments after native consolidation.
+  canonical nodes and generated file comments from the detailed plan after native consolidation.
+- In curator exports, `meta_standards_converter.magetab.export_files._geo_study_files` projects GEO series links and their types to the IDF, and checks historical generated sample paths against the original file owners.
+- `meta_standards_converter.magetab.native_files._ena_submitted_names` projects the ENA submitted inventory onto matching sample and run scans after primary read selection. It also reads the submission role in older native packages. See [curator file ownership](curators-reference.md#source-preserving-curator).
 - `meta_standards_converter.magetab.export_files.exclude_derived_paths` applies the
   same exclusion to typed SDRF paths before column planning.
 - `meta_standards_converter.magetab.text.geo_origin` identifies GEO provenance;

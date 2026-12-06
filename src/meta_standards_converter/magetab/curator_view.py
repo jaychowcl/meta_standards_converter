@@ -155,6 +155,9 @@ def _redundant_submitted_names(projected, rows, owners):
             slots = tuple(row[i] for i in families['FASTQ_'].get('READ_INDEX', []))
             locations[key].add((row[uri], slots))
             submitted = families['SUBMITTED_FILE_']
+            submitted_uris = [row[i] for i in submitted.get('URI', []) if row[i]]
+            if submitted_uris and submitted_uris != [row[uri]]:
+                continue
             submitted_slots = [row[i] for i in submitted.get('READ_INDEX', []) if row[i]]
             if submitted_slots and (len(slots) != 1 or submitted_slots != list(slots)):
                 continue

@@ -130,7 +130,7 @@ def merge_declarations(data, extra, namespace):
     return mappings
 
 
-def path_ids(path):
+def path_ids(path, *, exact=False):
     from ..miniml.archive_libraries import node_comment_owners
     values = []
     for step in path.get('steps', []):
@@ -138,6 +138,8 @@ def path_ids(path):
             values.append(step.get('name', ''))
             values.extend(c.get('value', '') for owner in node_comment_owners(step) for c in owner.get('comments', [])
                           if c.get('name', '').upper() in {'ENA_RUN', 'ENA_EXPERIMENT', 'SRA_RUN', 'SRA_EXPERIMENT'})
+    if exact:
+        return {value for value in values if isinstance(value, str) and re.fullmatch(r'[SED]R[RX]\d+', value)}
     return {acc for value in values for acc in re.findall(r'\b[SED]R[RX]\d+\b', str(value))}
 
 

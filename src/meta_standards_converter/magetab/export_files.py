@@ -6,12 +6,110 @@
 # https://saezlab.org
 # https://www.ebi.ac.uk/about/teams/functional-genomics/
 # =============================================================================
-"""Exclude processed files from private MAGE-TAB plans, retaining row facts."""
+"""Project file metadata into private MAGE-TAB plans at its source owner."""
 import json
+from collections import Counter, defaultdict
 
+from ..metadata.file_resolution import structural_uri
 from .sdrf.model import SDRFNode
 DERIVED_LABELS = frozenset({'Derived Array Data File', 'Derived Array Data Matrix File'})
 INDEPENDENT = ('Factor Value[', 'Characteristics[', 'Parameter Value[')
+
+
+def _geo_read_rows(paths, read_rows, study_uris):
+    """Remove surplus bulk read rows only within an otherwise identical generated workflow."""
+    groups = defaultdict(list)
+    for index, (scan, uri, allowed) in read_rows.items():
+        path = paths[index]
+        attrs = [c for c in scan.get('comments', []) if not (
+            c.get('name') in {'FASTQ_URI', 'FASTQ_FILE'} and structural_uri(c.get('value')) == uri)]
+        bare_scan = {**scan, 'comments': attrs}
+        bare = {**path, 'steps': [bare_scan if step is scan else step for step in path['steps']]}
+        groups[json.dumps(bare, sort_keys=True)].append((index, uri, allowed, bare))
+    discard = set()
+    for members in groups.values():
+        seen = Counter()
+        for index, uri, allowed, _ in members:
+            seen[uri] += 1
+            if uri in study_uris and seen[uri] > allowed:
+                discard.add(index)
+        if all(index in discard for index, *_ in members):
+            # A real sample without a sample-owned read still has one assay row.
+            index, _, _, bare = members[0]
+            paths[index] = bare
+            discard.remove(index)
+    return [path for index, path in enumerate(paths) if index not in discard]
+
+
+def _geo_study_files(data):
+    """Project series declarations in order and repair file ownership on earlier generated paths."""
+    from ..metadata.archive_workflows import is_file, path_ids
+    from ..miniml.file_references import is_file_placeholder
+
+    series = data['series']
+    links = series.pop('supplementary_data', [])
+    declared = [(structural_uri(link.get('value')), link.get('type') or '') for link in links]
+    declared = [(uri, kind) for uri, kind in declared if uri and not is_file_placeholder(uri)]
+    if not declared:
+        return
+    comments = series.setdefault('comments', [])
+    fields = ('Study supplementary file', 'Study supplementary file type')
+    widths = Counter(c.get('name') for c in comments)
+    width = max(widths[field] for field in fields)
+    for field in fields:
+        comments.extend({'name': field, 'value': ''} for _ in range(width - widths[field]))
+    for uri, kind in declared:
+        comments.extend(({'name': fields[0], 'value': uri}, {'name': fields[1], 'value': kind}))
+
+    # The legacy GEO handlers searched sample, platform and then series files for
+    # each sample. Only those generated occurrences can be corrected from the
+    # original inventories. An authored assay path is independent evidence.
+    study_uris = {uri for uri, _ in declared}
+    from .sdrf.handlers.base import classify_file
+    has_study_reads = any(classify_file(link) == 'sequencing_raw' for link in links)
+    platforms = {p['iid']: p for p in data.get('platform', []) if p.get('iid')}
+    samples = {s['iid']: s for s in data.get('sample', [])}
+    paths = series.get('assay_paths', [])
+    read_rows = {}
+    for index, path in enumerate(paths):
+        if not any(c.get('name') == 'msc_workflow_origin' and
+                   str(c.get('value')).casefold() in {'generated:geo', 'generated:geo miniml'}
+                   for c in path.get('comments', [])):
+            continue
+        owners = {s.get('sample_ref') for s in path['steps'] if s['kind'] == 'source'}
+        if len(owners) != 1 or (sample := samples.get(next(iter(owners)))) is None:
+            continue
+        platform = platforms.get((sample.get('platform_ref') or {}).get('ref'), {})
+        local = Counter(structural_uri(f.get('value')) for f in [
+            *sample.get('supplementary_data', []), *sample.get('raw_data', []), *platform.get('supplementary_data', [])])
+        run_ids = path_ids(path, exact=True)
+        for run in sample.get('sra_run', []):
+            if run.get('run') in run_ids:
+                local.update({structural_uri(f.get('uri')) for f in [*run.get('files', []), *run.get('fastq_files', [])]})
+        seen = Counter()
+
+        def keep(field, value):
+            uri = structural_uri(value)
+            if uri not in study_uris:
+                return True
+            seen[field, uri] += 1
+            return seen[field, uri] <= local[uri]
+
+        steps = []
+        for step in path['steps']:
+            if is_file(step) and not keep(step['kind'], (step.get('link') or {}).get('value') or step.get('name')):
+                continue
+            if step['kind'] == 'scan' and step.get('comments'):
+                uris = [structural_uri(c['value']) for c in step['comments'] if c.get('name') == 'FASTQ_URI' and c.get('value')]
+                if has_study_reads and len(uris) == 1 and sum(s['kind'] == 'scan' for s in path['steps']) == 1:
+                    read_rows[index] = (step, uris[0], local[uris[0]])
+                else:
+                    step['comments'] = [c for c in step['comments'] if c.get('name', '').upper()
+                                        not in {'FASTQ_FILE', 'FASTQ_URI'} or keep(c['name'], c.get('value'))]
+            steps.append(step)
+        path['steps'] = steps
+    if read_rows:
+        series['assay_paths'] = _geo_read_rows(paths, read_rows, study_uris)
 
 
 def _source_file_annotations(step):
@@ -47,7 +145,9 @@ def prepare_export_files(data, *, curator=False):
     """
     from .sdrf.handlers.base import classify_file
     series = data.get('series', {})
-    from ..metadata.file_resolution import structural_uri
+    from ..metadata.reconciliation import provider
+    if curator and provider(data) == 'GEO':
+        _geo_study_files(data)
     samples = data.get('sample', [])
     sample_objects = {id(sample) for sample in samples}
     for entity in [series, *samples, *data.get('platform', [])]:

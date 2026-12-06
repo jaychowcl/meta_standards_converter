@@ -175,6 +175,8 @@ def files_from_ena(row):
                     'role': value('file_role') or ('GENERATED_FILE' if family == 'fastq' else 'SUBMISSION_FILE' if family == 'submitted' else '')}
             if uri:
                 item['filename'] = PurePosixPath(unquote(urlsplit(uri).path)).name
+                if family == 'submitted':
+                    item['source_field'] = 'submitted_ftp'
             for key in ('md5', 'bytes', 'aspera', 'galaxy'):
                 if value(key):
                     item[key] = value(key)
