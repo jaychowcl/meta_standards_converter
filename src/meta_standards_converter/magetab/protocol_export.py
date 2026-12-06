@@ -133,7 +133,7 @@ def _neighborhoods(protocols, prepared):
 
 
 @measured_phase("magetab_protocol_matching")
-def prepare_protocols(data):
+def prepare_protocols(data, *, preserve_authored=False):
     """Retain all definitions, coalesce compatible equivalents and rewrite references."""
     from meta_standards_converter.miniml.archive_protocols import prepare_native_protocols
     prepare_native_protocols(data)
@@ -141,6 +141,9 @@ def prepare_protocols(data):
     protocols = series.get('protocols', [])
     work(protocol_definitions=len(protocols))
     if not protocols:
+        return
+    if preserve_authored and data.get('source', {}).get('format') == 'MAGE-TAB':
+        # Deposited names already identify definitions and their protocol applications.
         return
     reserved = {_registered(p['name']) or p['name'] for p in protocols
                 if _registered(p['name']) or p['name'].startswith('P-')}

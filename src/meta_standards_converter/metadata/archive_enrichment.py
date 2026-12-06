@@ -337,6 +337,12 @@ def merge_archive_metadata(package, other, *, prefer=False, linked_accession=Non
     from copy import deepcopy
     from ..miniml import MINiMLCodec
     data, extra = package.to_mapping(), other.to_mapping()
+    from ..miniml.native_selection import SCOPE, constrain_mapping
+    scope = data.get('extensions', {}).get(SCOPE)
+    if scope:
+        excluded = constrain_mapping(extra, scope)
+        if excluded:
+            scope['excluded_peer_ids'] = sorted(set(scope.get('excluded_peer_ids', [])) | set(excluded))
     from ..miniml.archive_residuals import source_records, finalize
     evidence = source_records(package)
     if not hasattr(package, '_archive_source_records'):
@@ -392,6 +398,7 @@ def merge_archive_metadata(package, other, *, prefer=False, linked_accession=Non
         j = candidates[0]
         target, source = native_samples[i], extra_samples[j]
         matched[source['iid']] = target['iid']
+        selection.sample_owners[target['iid']] = source['iid']
         _merge_entity(target, source, prefer, {'iid', 'channel', 'channel_count', 'sra_run', 'ena_accession', 'sra_accession', 'platform_ref'} | library_fields, issues=issues, selection=selection, path=f"/sample/{target['iid']}")
         runs = {r['run']: r for r in target.get('sra_run', [])}
         for run in source.get('sra_run', []):

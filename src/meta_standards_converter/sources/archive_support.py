@@ -48,6 +48,39 @@ class StudyRecords:
     empty_search_provider: str | None = None
 
 
+def scope_records(records, selected_ids):
+    """Filter verified archive identities before any per-member supplementation."""
+    wanted = set(selected_ids)
+    run_key = 'run_accession'
+    sample_keys = ('sample_accession', 'secondary_sample_accession')
+    owner_keys = (*sample_keys, 'experiment_accession')
+    def selected(row):
+        return any(row.get(k) in wanted for k in (run_key, *owner_keys))
+    if 'read_run' in records.indexed:
+        runs = [r for r in records.indexed['read_run'] if selected(r)]
+        records.indexed['read_run'] = runs
+        allowed = wanted | {r[k] for r in runs for k in owner_keys if r.get(k)}
+        for kind, keys in [('read_experiment', owner_keys), ('sample', sample_keys)]:
+            if kind in records.indexed:
+                records.indexed[kind] = [r for r in records.indexed[kind] if any(r.get(k) in allowed for k in keys)]
+    def node_ids(node):
+        if node is None:
+            return set()
+        return {node.get('accession'), node.get('alias')} | {c.text for c in node.findall('IDENTIFIERS/*')}
+    for root in records.xml:
+        for pack in root.findall('EXPERIMENT_PACKAGE'):
+            scoped_owner = bool(wanted & (node_ids(pack.find('EXPERIMENT')) | node_ids(pack.find('SAMPLE'))))
+            if scoped_owner:
+                continue
+            run_set = pack.find('RUN_SET')
+            if run_set is not None:
+                for run in list(run_set.findall('RUN')):
+                    if not wanted & node_ids(run):
+                        run_set.remove(run)
+            if run_set is None or run_set.find('RUN') is None:
+                root.remove(pack)
+
+
 def accession_kind(value):
     value = str(value).strip().upper()
     for kind, pattern in [('study', r'[SED]RP\d+'), ('experiment', r'[SED]RX\d+'),

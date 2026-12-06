@@ -59,8 +59,8 @@ INPUT = {
     "geo_accession": {"remove_empty"},
     "sra_accession": {"evidence_dir"},
     "ena_accession": {"evidence_dir"},
-    "ae_accession": {"sdrf_sources"},
-    "magetab": {"sdrf_sources"},
+    "ae_accession": {"sdrf_sources", "recover_trailing_blanks"},
+    "magetab": {"sdrf_sources", "recover_trailing_blanks"},
     "geo_xml": {"remove_empty"},
     "geo_archive": {"remove_empty"},
     "sra_xml": set(),
@@ -74,6 +74,10 @@ INPUT = {
     "matrix": {"orientation"},
     "fastq": set(),
 }
+for _kind in ('ena_accession', 'sra_accession', 'geo_accession', 'sra_records', 'ena_records',
+              'geo_xml', 'geo_archive', 'ena_xml', 'sra_xml', 'json', 'miniml'):
+    INPUT[_kind].add('selected_ids')
+
 RUNTIME_DEFAULTS = {
     "overwrite": False,
     "fail_fast": False,
@@ -88,6 +92,7 @@ RUNTIME_DEFAULTS = {
     "metadata_max_requests": None,
 }
 BOOLS = {
+    "recover_trailing_blanks",
     "overwrite",
     "fail_fast",
     "recursive",
@@ -121,6 +126,11 @@ def settings(value, allowed, label, *, partial=False):
         item = result.get(key)
         if item is not None and (isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(item) or item <= 0 or (key == 'metadata_max_requests' and not isinstance(item, int))):
             raise ValueError(f'{key} must be positive' + (' integer' if key == 'metadata_max_requests' else ' finite seconds'))
+    if "selected_ids" in result:
+        ids = result["selected_ids"]
+        if not isinstance(ids, (list, tuple)) or not ids or not all(isinstance(i, str) and i.strip() for i in ids):
+            raise ValueError("selected_ids requires a nonempty list of sample or run identifiers")
+        result["selected_ids"] = tuple(dict.fromkeys(i.strip() for i in ids))
     if "reserved_paths" in result:
         from os import PathLike
         paths = result["reserved_paths"]

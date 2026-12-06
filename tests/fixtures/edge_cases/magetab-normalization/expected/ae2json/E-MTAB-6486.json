@@ -1,5 +1,33 @@
 [
   {
+    "extensions": {
+      "magetab": {
+        "submitted_idf_headings": [
+          "MAGE-TAB Version",
+          "Investigation Title",
+          "Investigation Accession",
+          "Comment[SecondaryAccession]",
+          "Comment[SecondaryAccessionTermSourceRef]",
+          "Experimental Design",
+          "Experimental Factor Name",
+          "Experimental Factor Type",
+          "Protocol Name",
+          "Protocol Type",
+          "Protocol Description",
+          "SDRF File",
+          "Term Source Name",
+          "Term Source File"
+        ],
+        "empty_idf_headings": [],
+        "term_source_order": [
+          [
+            "EFO",
+            "https://www.ebi.ac.uk/efo/",
+            ""
+          ]
+        ]
+      }
+    },
     "miniml_schema_version": "3.1",
     "source": {
       "format": "MAGE-TAB",

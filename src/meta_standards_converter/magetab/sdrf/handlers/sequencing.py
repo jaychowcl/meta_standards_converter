@@ -82,6 +82,8 @@ class _SequencingSDRFHandler(_BaseSDRFHandler):
             "Comment[LIBRARY_SOURCE]": self.geo_first_value(sample=sample, run=run, field="library_source"),
             "Comment[LIBRARY_STRATEGY]": self.geo_first_value(sample=sample, run=run, field="library_strategy"),
         }
+        if getattr(self, 'curator', False) and run and run.get('library_name'):
+            values['Comment[LIBRARY_NAME]'] = run['library_name']
         for label, value in values.items():
             value = self.clean(value)
             if label == "Comment[LIBRARY_SOURCE]" and value and not self.geo_source:

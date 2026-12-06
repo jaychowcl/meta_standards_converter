@@ -379,7 +379,7 @@ class ENASource:
                             records.issues.append(f'{acc}: mismatched indexed analysis identity or membership')
 
     @provider_boundary(provider='ena', operation='metadata_retrieval')
-    def fetch(self, seed, *, _on_core=None, publications=True):
+    def fetch(self, seed, *, _on_core=None, publications=True, selected_ids=None):
         records = StudyRecords(seed)
         query = f'secondary_study_accession="{seed.study}"' if seed.study.startswith(('SRP', 'ERP', 'DRP')) else f'study_accession="{seed.primary}"'
         for accession in dict.fromkeys((seed.study, seed.primary)):
@@ -401,6 +401,9 @@ class ENASource:
                 previous = by_run.get(row.get('run_accession'), {})
                 by_run[row.get('run_accession')] = {**previous, **row}
             records.indexed['read_run'] = list(by_run.values())
+        if selected_ids:
+            from .archive_support import scope_records
+            scope_records(records, selected_ids)
         inventory = {}
         for kind, field in [('sample', 'sample_accession'), ('read_experiment', 'experiment_accession'),
                             ('read_run', 'run_accession'), ('analysis', 'analysis_accession'), ('assembly', 'assembly_accession')]:
@@ -419,7 +422,8 @@ class ENASource:
         if _on_core is not None: _on_core(records)
         from ..metadata.retrieval_budget import _budget_stage
         with _budget_stage('native_supplementary'):
-            return self._supplement(records, inventory, query, extras=_on_core is not None, publications=publications)
+            return self._supplement(records, inventory, query, extras=_on_core is not None and not selected_ids,
+                                    publications=publications, scoped=bool(selected_ids))
 
     @provider_boundary(provider='ena', operation=lambda self, kind, *args, **kwargs: {'sample': 'sample_inventory', 'read_run': 'run_inventory', 'read_experiment': 'experiment_inventory'}.get(kind, 'metadata_retrieval'))
     def _inventory(self, kind, records, query):
@@ -427,7 +431,7 @@ class ENASource:
         rows = attempt(records, f'{kind} inventory', lambda: self.search(kind, scoped))
         if rows is not None: records.indexed[kind] = rows
 
-    def _supplement(self, records, inventory, query, *, extras=False, publications=True):
+    def _supplement(self, records, inventory, query, *, extras=False, publications=True, scoped=False):
         seed = records.seed
         if extras:
             for kind, field in [('analysis', 'analysis_accession'), ('assembly', 'assembly_accession')]:
@@ -446,7 +450,7 @@ class ENASource:
         if count is not None:
             try:
                 expected = int(count[0]['count'] if isinstance(count, list) else count.get('count', count))
-                if expected != len(inventory['read_run']):
+                if not scoped and expected != len(inventory['read_run']):
                     records.issues.append(f'ENA run inventory/count mismatch for {seed.study}: received {len(inventory["read_run"])} of {expected} runs')
             except (ValueError, TypeError, KeyError, IndexError, AttributeError):
                 records.issues.append('ENA run count response unrecognized')

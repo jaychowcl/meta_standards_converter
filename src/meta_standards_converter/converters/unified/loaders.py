@@ -178,7 +178,8 @@ def load_magetab(kind, spec, context):
             allowed_hosts=context.runtime["allowed_hosts"],
         ),
     )
-    packages = context.session.load(converter, str(primary), sdrf_sources=explicit)
+    parser_options = {'recover_trailing_blanks': True} if options.get('recover_trailing_blanks') else {}
+    packages = context.session.load(converter, str(primary), sdrf_sources=explicit, **parser_options)
     return metadata_input(packages, provider="biostudies")
 
 

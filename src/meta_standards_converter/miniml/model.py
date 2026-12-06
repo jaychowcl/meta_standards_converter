@@ -1293,6 +1293,14 @@ class Protocol:
         return result
 
 
+def _source_cell(value):
+    if value is None:
+        return None
+    if not isinstance(value, (tuple, list)) or len(value) != 2 or any(type(i) is not int or i < 1 for i in value):
+        raise MINiMLModelError("source_cell requires a one-based SDRF row and column")
+    return tuple(value)
+
+
 @_deep_freeze_constructor
 @dataclass(frozen=True)
 class ProtocolApplication:
@@ -1304,19 +1312,20 @@ class ProtocolApplication:
     kind: str = field(default="protocol_application", init=False)
     term_source_ref: str | None = None
     term_accession_number: str | None = None
+    source_cell: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.protocol_ref, str) or not self.protocol_ref.strip():
+        _source_cell(self.source_cell)
+        qualified_blank = self.source_cell is not None and (self.term_source_ref or self.term_accession_number)
+        if not isinstance(self.protocol_ref, str) or not (self.protocol_ref.strip() or qualified_blank):
             raise MINiMLModelError("protocol application requires protocol_ref")
 
     @classmethod
     def from_mapping(cls, value: Any) -> "ProtocolApplication":
         data = _mapping(value, "protocol application")
-        known = {"kind", "protocol_ref", "parameter_values", "performer", "date", "comments", "term_source_ref", "term_accession_number"}
+        known = {"kind", "protocol_ref", "parameter_values", "performer", "date", "comments", "term_source_ref", "term_accession_number", "source_cell"}
         _reject_unknown(data, known, "protocol application")
         reference = str(data.get("protocol_ref", "")).strip()
-        if not reference:
-            raise MINiMLModelError("protocol application requires protocol_ref")
         return cls(
             reference,
             _objects(data.get("parameter_values"), NamedValue.from_mapping, "parameter_values"),
@@ -1325,10 +1334,13 @@ class ProtocolApplication:
             _comments(data.get("comments")),
             data.get("term_source_ref"),
             data.get("term_accession_number"),
+            _source_cell(data.get("source_cell")),
         )
 
     def to_mapping(self) -> dict[str, Any]:
         result = {"kind": self.kind, "protocol_ref": self.protocol_ref}
+        if self.source_cell:
+            result["source_cell"] = list(self.source_cell)
         for key in ("parameter_values", "performer", "date", "comments", "term_source_ref", "term_accession_number"):
             _put(result, key, getattr(self, key))
         return result
@@ -1351,11 +1363,15 @@ class AssayNode:
     link: SupplementLink | None = None
     comments: tuple[NamedComment, ...] = ()
 
+    source_cell: tuple[int, int] | None = None
+
     def __post_init__(self) -> None:
+        _source_cell(self.source_cell)
         if self.kind not in ASSAY_NODE_KINDS:
             raise MINiMLModelError(f"unsupported assay node kind: {self.kind}")
-        if not isinstance(self.name, str) or not self.name.strip():
-            raise MINiMLModelError("assay node requires a nonblank name")
+        qualified_blank = self.kind in {"assay", "hybridization"} and self.source_cell and (self.technology_type or self.array_design_ref)
+        if not isinstance(self.name, str) or not (self.name.strip() or qualified_blank):
+            raise MINiMLModelError("assay node requires a nonblank name or a located, qualified blank assay")
 
     @classmethod
     def from_mapping(cls, value: Any) -> "AssayNode":
@@ -1363,15 +1379,13 @@ class AssayNode:
         known = {
             "kind", "name", "sample_ref", "characteristics", "factor_values",
             "provider", "material_type", "description", "label", "technology_type",
-            "array_design_ref", "link", "comments",
+            "array_design_ref", "link", "comments", "source_cell",
         }
         _reject_unknown(data, known, "assay node")
         kind = str(data.get("kind", "")).strip()
         name = str(data.get("name", "")).strip()
         if kind not in ASSAY_NODE_KINDS:
             raise MINiMLModelError(f"unsupported assay node kind: {kind}")
-        if not name:
-            raise MINiMLModelError("assay node requires a nonblank name")
         return cls(
             kind,
             name,
@@ -1386,10 +1400,13 @@ class AssayNode:
             None if data.get("array_design_ref") is None else Reference.from_mapping(data["array_design_ref"]),
             None if data.get("link") is None else SupplementLink.from_value(data["link"]),
             _comments(data.get("comments")),
+            _source_cell(data.get("source_cell")),
         )
 
     def to_mapping(self) -> dict[str, Any]:
         result = {"kind": self.kind, "name": self.name}
+        if self.source_cell:
+            result["source_cell"] = list(self.source_cell)
         for key in (
             "sample_ref", "characteristics", "factor_values", "provider", "material_type",
             "description", "label", "technology_type", "array_design_ref", "link", "comments",
@@ -1763,7 +1780,7 @@ class MINiMLPackage(Mapping[str, Any]):
                 raise MINiMLModelError(f"unknown assay path document: {path.document}")
             for step in path.steps:
                 if isinstance(step, ProtocolApplication):
-                    if step.protocol_ref not in known_protocols:
+                    if step.protocol_ref and step.protocol_ref not in known_protocols:
                         warn("/series/assay_paths/protocol_ref", "external_protocol_reference", f"protocol {step.protocol_ref!r} is not declared in this package")
                     continue
                 if step.sample_ref and step.sample_ref not in sample_ids:

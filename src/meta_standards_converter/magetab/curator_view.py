@@ -9,7 +9,7 @@
 """Curator-only projection on detached, occurrence-bound SDRF data."""
 from collections import defaultdict
 import re
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from ..metadata.file_resolution import checksums, format_name
 from .native_file_selection import read_slot
@@ -21,6 +21,7 @@ _INVENTORY = ('ARCHIVE_FILE_', 'SUBMITTED_FILE_')
 _UNCLASSIFIED_FILE = re.compile(r'comment\s*\[\s*unclassified\s+file(?:\s*\[[^\[\]]+\])?\s*\]', re.I)
 _EXCLUDED_HEADERS = {f'comment[fastq_{field}]'.casefold() for field in _DETAIL} | {
     f'comment[{prefix}{field}]'.casefold() for prefix in _INVENTORY for field in _DETAIL | {'NAME', 'URI'}}
+_EXCLUDED_HEADERS.discard('comment[submitted_file_name]')
 _INVENTORY_ROLES = {'', 'ORIGINAL', 'GENERATED_FILE', 'SUBMISSION_FILE', 'ARCHIVAL_FILE', 'PRIMARY ETL'}
 _FILE_FIELDS = _DETAIL | {'NAME', 'URI', 'CHECKSUM', 'CHECKSUM_METHOD', 'LANE', 'READ_INDEX', 'READ_ROLE',
                          'READ_TYPE', '_repository', '_source'}
@@ -117,9 +118,59 @@ def _aligned_records(fields, row):
     return [(dict(zip(fields, (row[i] for i in indices))), indices) for indices in _occurrences(fields)]
 
 
+def _redundant_submitted_names(projected, rows, owners):
+    """Prove equivalence within one workflow occurrence. Scan names alone are insufficient."""
+    optional = set()
+    for owner, families in owners.items():
+        names = families.get('SUBMITTED_FILE_', {}).get('NAME', [])
+        uris = families.get('FASTQ_', {}).get('URI', [])
+        if len(names) != 1 or len(uris) != 1:
+            continue
+        name, uri = names[0], uris[0]
+        ids = [i for i, (key, label) in enumerate(projected)
+               if label in {'Source Name', 'Sample Name', 'Assay Name', 'Hybridization Name'} or
+               (key.rsplit('|', 1)[0] == owner and label in {'Comment[ENA_RUN]', 'Comment[SRA_RUN]'})]
+        scan = next((i for i, (key, label) in enumerate(projected)
+                     if key == owner and label == 'Scan Name'), None)
+        run = [i for i in ids if projected[i][1] in {'Comment[ENA_RUN]', 'Comment[SRA_RUN]'}]
+        locations = defaultdict(set)
+        matches = []
+        for row in rows:
+            has_owner = any(row[i] for i in ids if i not in run)
+            explicit_run = any(row[i] for i in run)
+            scan_run = scan is not None and re.fullmatch(r'[SED]RR\d+', str(row[scan] or ''))
+            if not row[uri] or not has_owner or not (explicit_run or scan_run):
+                continue
+            try:
+                parts = urlsplit(str(row[uri]))
+            except ValueError:
+                continue
+            basename = unquote(parts.path.rsplit('/', 1)[-1])
+            if not basename or not parts.scheme or not parts.netloc:
+                continue
+            scope = tuple(row[i] for i in ids)
+            if not any(row[i] for i in run):
+                scope += (row[scan],)
+            key = (scope, basename)
+            slots = tuple(row[i] for i in families['FASTQ_'].get('READ_INDEX', []))
+            locations[key].add((row[uri], slots))
+            submitted = families['SUBMITTED_FILE_']
+            submitted_slots = [row[i] for i in submitted.get('READ_INDEX', []) if row[i]]
+            if submitted_slots and (len(slots) != 1 or submitted_slots != list(slots)):
+                continue
+            if row[name] == basename:
+                matches.append((row, key))
+        for row, key in matches:
+            if len(locations[key]) == 1:
+                row[name] = ''
+        if all(not row[name] for row in rows):
+            optional.add(name)
+    return optional
+
+
 def _compact_files(projected, rows):
     owners, details, context = _file_columns(projected)
-    optional = set(details)
+    optional = set(details) | _redundant_submitted_names(projected, rows, owners)
     for owner, families in owners.items():
         primary_fields = families.get('FASTQ_', {})
         if not primary_fields.get('URI'):
@@ -148,7 +199,7 @@ def _compact_files(projected, rows):
                 aligned = _aligned_records(families.get(prefix, {}), row)
                 kept = uncovered_files([record for record, _ in aligned], primary)
                 for record, indices in aligned:
-                    if record not in kept:
+                    if record not in kept and not (prefix == 'SUBMITTED_FILE_' and record.get('NAME')):
                         for i in indices:
                             row[i] = ''
         # A surviving repeated file occurrence keeps its field positions,
@@ -159,6 +210,30 @@ def _compact_files(projected, rows):
                 if all(not row[i] for row in rows for i in indices):
                     optional.update(indices)
     return optional
+
+
+def curate_idf(rows, data):
+    """Retain submitted headings and ordered declarations alongside newly supported facts."""
+    from .validation import normalized
+    evidence = data.get('extensions', {}).get('magetab', {})
+    headings = evidence.get('submitted_idf_headings')
+    if headings is None and data.get('source', {}).get('format') == 'MAGE-TAB':
+        return rows
+    keep = {normalized(h) for h in headings or ()} | {'magetabversion', 'sdrffile'}
+    labels = {normalized(r[0]) for r in rows}
+    rows += [[h] for h in evidence.get('empty_idf_headings', ()) if normalized(h) not in labels]
+    order = evidence.get('term_source_order', ())
+    if order:
+        keys = ['Term Source Name', 'Term Source File', 'Term Source Version']
+        fields = {r[0]: r for r in rows if r[0] in keys}
+        actual = [tuple(str(v or '') for v in values) for values in zip(*(fields[k][1:] for k in keys))]
+        declared = set(actual)
+        ordered = [tuple(values) for values in order if tuple(values) in declared or not any(values)]
+        placed = set(ordered)
+        ordered.extend(v for v in actual if v not in placed)
+        for i, key in enumerate(keys):
+            fields[key][1:] = [values[i] for values in ordered]
+    return [r for r in rows if normalized(r[0]) in keep or any(v is not None and str(v).strip() for v in r[1:])]
 
 
 def curate_document(table, projected):

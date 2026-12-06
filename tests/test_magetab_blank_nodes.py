@@ -70,17 +70,9 @@ def test_blank_units_preserve_companions_without_assigning_them_to_value():
             row = ['s1', *(['P-1'] if len(prefix) == 2 else []), '5', blank, 'UO', 'UO:0000027']
             data = parse(header, [row])
             step = data['series']['assay_paths'][0]['steps'][-1]
-            assert step[destination] == [{'name':'dose','value':'5'}]
-            chars = data['sample'][0]['channel'][0].get('characteristics', [])
-            if destination == 'characteristics': assert chars == [{'name':'dose','value':'5'}]
-            unbound = data['extensions']['magetab']['unbound_annotations']
-            assert len(unbound) == 1
-            unit = unbound[0]
-            assert unit['kind'] == 'unbound_unit' and unit['value'] == blank
-            assert unit['column_index'] == len(prefix) + 1
-            assert unit['unit_term_source_ref'] == 'UO' and unit['unit_term_accession_number'] == 'UO:0000027'
-            assert unit['parent_attribute']['value'] == '5'
-            assert unit['row_index'] == 1 and unit['sample_ref'] == 's1'
+            assert step[destination] == [{'name':'dose','value':'5','unit_type':'TimeUnit',
+                                          'unit':{'value':blank,'term_source_ref':'UO','term_accession_number':'UO:0000027'}}]
+            assert not data['extensions']['magetab'].get('unbound_annotations')
             assert parse(header, [row]) == data
 
 

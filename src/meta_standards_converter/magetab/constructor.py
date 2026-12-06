@@ -109,12 +109,15 @@ class AEConstructor:
             from meta_standards_converter.miniml.archive_results import normalize_result_bundles
             normalize_result_bundles(data)
         from meta_standards_converter.magetab.protocol_export import prepare_protocols
-        prepare_protocols(data)
+        prepare_protocols(data, preserve_authored=magetab_view == 'curator')
         from meta_standards_converter.magetab.native_files import project_native_files
         view_options = {'curator': True} if magetab_view == 'curator' else {}
+        if view_options and data.get('source', {}).get('format') != 'MAGE-TAB':
+            from .native_files import project_library_names
+            project_library_names(data)
         project_native_files(data, **view_options)
         from .export_files import prepare_export_files
-        prepare_export_files(data)
+        prepare_export_files(data, curator=magetab_view == 'curator')
         with phase("magetab_routing"):
             protocol_registry = ProtocolRegistry(series_accession=self._series_accession(data=data))
             if platform_handler is not None:
@@ -125,9 +128,9 @@ class AEConstructor:
                 handler, technology_type = self.sdrf_constructor.create_operation_handler(data, protocol_registry)
         sdrf = self.sdrf_constructor.prepare(handler,
             canonical_paths=data.get("series", {}).get("assay_paths", []),
-            preserve_order=data.get("source", {}).get("format") in {"ENA", "SRA"})
+            preserve_order=data.get("source", {}).get("format") in {"ENA", "SRA"}, **view_options)
         handler.audit.warnings.extend(data.get('extensions', {}).get('msc_workflow_preparation', {}).get('warnings', []))
-        prefix_rows = self.idf_constructor.prefix_rows(data)
+        prefix_rows = self.idf_constructor.prefix_rows(data, **view_options)
         return MAGETabExportPlan(data, protocol_registry, technology_type, prefix_rows, sdrf, magetab_view)
 
     def render(self, plan: MAGETabExportPlan) -> list:
@@ -185,6 +188,11 @@ class AEConstructor:
             row = factor_rows.get(label)
             if row is not None:
                 row.extend([None] * (len(names) - len(row)))
+        if curator:
+            from .curator_view import curate_idf
+            result = curate_idf(result, data)
+            from .findings import curator_provenance
+            curator_provenance(data, result)
         from .validation import validate_magetab
         with phase("magetab_validation"):
             return validate_magetab(result)

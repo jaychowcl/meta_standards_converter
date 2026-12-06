@@ -34,7 +34,11 @@ class SourceSelection:
         self.mode = mode
         self.current = {'provider': provider(data), 'accession': data['series']['iid']}
         self.geo_primary = self.current['provider'] == 'GEO'
+        self.sample_owners = {}
         self.incoming = {'provider': provider(extra), 'accession': extra['series']['iid']}
+        self.documents = {entry['provider']: [doc['name'] for doc in document.get('source', {}).get('documents', [])
+                                              if doc.get('name')]
+                          for entry, document in ((self.current, data), (self.incoming, extra))}
         self.issues, self.records, self.selections = issues, [], {}
         for record in data.get('extensions', {}).get('insdc', {}).get('records', []):
             if record.get('kind') == 'source_selection':
@@ -45,9 +49,17 @@ class SourceSelection:
             return default
         from .archive_enrichment import informative
         previous = self.selections.get(path, {})
-        origin = previous if previous.get('value') == old else self.current
+        origin = previous if previous and previous.get('value') == old else self.current
         left = {**origin, 'value': deepcopy(old)}
-        right = {**self.incoming, 'value': deepcopy(new)}
+        parts = path.split('/')
+        if len(parts) > 2 and parts[1] == 'sample':
+            parts[2] = self.sample_owners.get(parts[2], parts[2])
+        right = {**self.incoming, 'value': deepcopy(new), 'source_field': '/'.join(parts)}
+        left.setdefault('source_field', path)
+        for statement in (left, right):
+            documents = self.documents.get(statement['provider'])
+            if documents:
+                statement.setdefault('source_documents', documents)
         if self.mode == 'standard':
             from .source_text import _text_choice
             text_choice = _text_choice(left, right, path)

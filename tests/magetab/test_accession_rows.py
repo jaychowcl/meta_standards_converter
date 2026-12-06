@@ -55,7 +55,7 @@ def test_secondary_accessions_survive_semantic_overlay_and_roundtrip(comments):
     f'{VALUE}\tCUSTOM-A\n{SOURCE}\tSourceA\n{VALUE}\t\n{SOURCE}\tIGNORE\n{VALUE}\tCUSTOM-B\n{SOURCE}\t\n{VALUE}\tCUSTOM-C\n{SOURCE}\tSourceC\n',
 ])
 def test_blank_accessions_and_missing_sources_never_shift_other_associations(comments):
-    data = AEParser().parse(resolved_input(idf='Investigation Accession\tE-MTAB-1\n' + comments)).to_mapping()
+    data = AEParser().parse(resolved_input(idf='Investigation Accession\tE-MTAB-1\nProtocol Name\tP-extract\n' + comments)).to_mapping()
     found = {a['value']: a.get('database') for a in data['series']['accession']}
     assert found['CUSTOM-A'] == 'SourceA'
     assert found['CUSTOM-C'] == 'SourceC'

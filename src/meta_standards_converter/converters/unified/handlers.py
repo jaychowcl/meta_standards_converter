@@ -134,6 +134,9 @@ class InputHandler:
                 )
             parser = SRAParser() if kind == "sra_records" else ENAParser()
             package = parser.parse(records)
+            if not options.get('selected_ids'):
+                from ...miniml.native_selection import supplied_scope
+                package = supplied_scope(package)
             diagnostics = [
                 Diagnostic("source_partial", issue, "load", "warning")
                 for issue in records.issues
@@ -233,6 +236,12 @@ class InputHandler:
 
     def _native(self, token, provider, context, **options):
         source = self._native_source(provider, context)
+        from ...sources.archive_support import accession_kind
+        selected = context.input_options.get('selected_ids')
+        if not selected and accession_kind(token)[1] in {'sample', 'biosample', 'run'}:
+            selected = (token,)
+        if selected:
+            options['selected_ids'] = tuple(selected)
         result = context.session.load(source, token, publications=context.preparation_policy.allows("publications"), **options)
         diagnostics = [
             Diagnostic("source_" + s.status, f"{s.study}: {issue}", "load", "warning")
@@ -255,7 +264,9 @@ class InputHandler:
                 )
             )
         try:
-            loaded = metadata_input(result.packages, provider, diagnostics, enriched=True)
+            from ...miniml.native_selection import supplied_scope
+            packages = [supplied_scope(p, selected) for p in result.packages]
+            loaded = metadata_input(packages, provider, diagnostics, enriched=True)
         except InputError as error:
             error._msc_source_diagnostics = diagnostics
             raise
@@ -400,6 +411,9 @@ class InputHandler:
                 Diagnostic("source_partial", issue, "load", "warning")
                 for issue in records.issues
             )
+        if not context.input_options.get('selected_ids'):
+            from ...miniml.native_selection import supplied_scope
+            packages = [supplied_scope(p) for p in packages]
         return metadata_input(packages, self.kind.split("_")[0], diagnostics)
 
 

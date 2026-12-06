@@ -96,7 +96,7 @@ def sample_role(package: MINiMLPackage | Mapping[str, Any], sample_id: str) -> s
 
 
 def select_miniml_samples(
-    package: MINiMLPackage | Mapping[str, Any], analysis_ids: Iterable[str],
+    package: MINiMLPackage | Mapping[str, Any], analysis_ids: Iterable[str], *, run_limits=None,
 ) -> MINiMLSampleSelection:
     """Retain complete paths touching analysis samples, closing over sample refs.
 
@@ -105,6 +105,7 @@ def select_miniml_samples(
     the same analysis set, but a different selection requires the frozen source;
     this prevents promotion of context or stale patch-pointer reinterpretation.
     """
+    from .native_selection import permitted_path
     codec = MINiMLCodec()
     decoded = codec.decode(package, strict=True)
     source = codec.encode(decoded.package)
@@ -118,8 +119,9 @@ def select_miniml_samples(
     if marker:
         if wanted != set(marker['analysis_ids']):
             raise MINiMLModelError('reselect from frozen source; context samples cannot be promoted')
-        return MINiMLSampleSelection(decoded.package, tuple(marker['analysis_ids']), tuple(marker['context_ids']),
-            tuple(marker['excluded_ids']), decoded.diagnostics, MappingProxyType(dict(marker['selected_to_source'])))
+        if not run_limits:
+            return MINiMLSampleSelection(decoded.package, tuple(marker['analysis_ids']), tuple(marker['context_ids']),
+                tuple(marker['excluded_ids']), decoded.diagnostics, MappingProxyType(dict(marker['selected_to_source'])))
 
     paths = source['series'].get('assay_paths', [])
     refs = [{s['sample_ref'] for s in path['steps'] if s.get('sample_ref')} for path in paths]
@@ -130,6 +132,8 @@ def select_miniml_samples(
             break
         retained = expanded
     selected = deepcopy(source)
+    if marker:
+        selected['extensions'].pop(SAMPLE_SELECTION_EXTENSION_KEY)
     # Track old list indices while pruning. Other arrays retain occurrence order.
     indices: dict[str, list[int]] = {}
     def keep(items, predicate, pointer):
@@ -139,9 +143,20 @@ def select_miniml_samples(
     selected['sample'] = keep(selected.get('sample', []), lambda s: s['iid'] in retained, '/sample')
     series = selected['series']
     if 'assay_paths' in series:
-        positions = [i for i, group in enumerate(refs) if not group or group & retained]
+        positions = [i for i, group in enumerate(refs) if (not group or group & retained)
+                     and (not run_limits or permitted_path(paths[i], group, run_limits))]
         indices['/series/assay_paths'] = positions
         series['assay_paths'] = [series['assay_paths'][i] for i in positions]
+    for i, sample in enumerate(selected['sample']):
+        if run_limits and sample['iid'] in run_limits:
+            allowed = run_limits[sample['iid']]
+            if 'sra_run' in sample:
+                sample['sra_run'] = keep(sample['sra_run'], lambda r: r.get('run') in allowed,
+                                         f'/sample/{i}/sra_run')
+            if 'sra_accession' in sample:
+                from .native_selection import is_run
+                sample['sra_accession'] = keep(sample['sra_accession'], lambda a: not is_run(a) or a in allowed,
+                                               f'/sample/{i}/sra_accession')
     if 'sample_ref' in series:
         series['sample_ref'] = keep(series['sample_ref'], lambda r: r['ref'] in retained, '/series/sample_ref')
     for key in ('variable', 'repeats'):
@@ -175,13 +190,16 @@ def select_miniml_samples(
         else:
             pointers[out] = original
     walk(output)
+    if marker:
+        previous = marker['selected_to_source']
+        pointers = {out: previous[current] for out, current in pointers.items() if current in previous}
     analysis = tuple(i for i in ids if i in wanted)
     context = tuple(i for i in ids if i in retained - wanted)
-    excluded = tuple(i for i in ids if i not in retained)
+    excluded = tuple(dict.fromkeys([*(marker['excluded_ids'] if marker else ()), *(i for i in ids if i not in retained)]))
     output.setdefault('extensions', {})[SAMPLE_SELECTION_EXTENSION_KEY] = {
         'contract_version': SAMPLE_SELECTION_CONTRACT_VERSION,
         'analysis_ids': list(analysis), 'context_ids': list(context), 'excluded_ids': list(excluded),
-        'source_sha256': selection_content_fingerprint(source),
+        'source_sha256': marker['source_sha256'] if marker else selection_content_fingerprint(source),
         'selected_sha256': selection_content_fingerprint(output),
         'selected_to_source': pointers,
     }

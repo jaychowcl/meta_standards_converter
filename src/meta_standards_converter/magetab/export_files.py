@@ -37,7 +37,7 @@ def _source_file_annotations(step):
         step['comments'] = kept
 
 
-def prepare_export_files(data):
+def prepare_export_files(data, *, curator=False):
     """Prevent generated supplementary-file comments from bypassing projection.
 
     Only the constructor's detached export view is passed here. Canonical file
@@ -54,7 +54,7 @@ def prepare_export_files(data):
         if 'supplementary_data' in entity:
             entity['supplementary_data'] = [link for link in entity['supplementary_data']
                 if link.get('type') != 'assembly report'
-                and classify_file(link) != 'matrix_or_derived']
+                and (curator or classify_file(link) != 'matrix_or_derived')]
         if id(entity) not in sample_objects:
             for link in entity.get('supplementary_data', []):
                 if classify_file(link) == 'supplementary':
@@ -62,6 +62,8 @@ def prepare_export_files(data):
                                'value': structural_uri(link.get('value'))}
                     if comment not in series.setdefault('comments', []):
                         series['comments'].append(comment)
+    if curator:
+        return
     # Native projection may represent source-only results as file comment
     # bundles. Strip those alongside nodes, without changing row occurrences.
     for path in series.get('assay_paths', []):

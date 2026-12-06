@@ -23,6 +23,9 @@ _ALIASES = {'FILE FORMAT': 'FORMAT', 'FILE SIZE': 'BYTES', 'CHECKSUM METHOD': 'C
             'FASTQ_MD5': 'MD5', 'FASTQ_BYTES': 'BYTES'}
 
 
+from ..miniml.native_selection import is_run
+
+
 def _key(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
@@ -220,6 +223,48 @@ def _complete_branches(paths, sample_ids, raw_inventories=None):
     if raw_inventories is not None:
         raw_inventories.update({id(p): raw_records[i] for i,p in enumerate(paths) if i not in removed})
     return retained
+
+
+def project_library_names(data):
+    """Bind a source-supplied library to the identified sample, experiment and run."""
+    from collections import defaultdict
+    from ..metadata.archive_workflows import path_ids
+    by_run, by_experiment = defaultdict(set), defaultdict(set)
+    for sample in data.get('sample', []):
+        for run in sample.get('sra_run', []):
+            name = run.get('library_name')
+            if not name:
+                continue
+            if run.get('run'):
+                by_run[(sample['iid'], run['run'])].add((run.get('experiment'), name))
+            if run.get('experiment'):
+                by_experiment[(sample['iid'], run['experiment'])].add(name)
+    for path in data.get('series', {}).get('assay_paths', []):
+        steps = path['steps']
+        owners = {s['sample_ref'] for s in steps if s.get('sample_ref')}
+        assays = [s for s in steps if s['kind'] == 'assay']
+        if len(owners) != 1 or len(assays) != 1:
+            continue
+        owner, assay = next(iter(owners)), assays[0]
+        identifiers = path_ids(path)
+        runs = {v for v in identifiers if is_run(v)}
+        experiments = identifiers - runs
+        if (owner, assay['name']) in by_experiment:
+            experiments.add(assay['name'])
+        names = set()
+        if len(experiments) == 1 and len(runs) <= 1:
+            experiment = next(iter(experiments))
+            if runs:
+                names = {name for exp, name in by_run.get((owner, next(iter(runs))), ()) if exp == experiment}
+            else:
+                names = by_experiment.get((owner, experiment), set())
+        if len(names) > 1 or len(experiments) > 1 or len(runs) > 1:
+            from .findings import report
+            report('curator_ambiguous_library', 'Library ownership requires review of the recorded run and experiment identifiers.',
+                   field='Comment[LIBRARY_NAME]', location=f"{owner}/{assay['name']}/{','.join(sorted(identifiers))}",
+                   action='Review the library_name values on the recorded sample runs.')
+        if len(names) == 1 and not any(c['name'] == 'LIBRARY_NAME' for c in assay.get('comments', [])):
+            assay.setdefault('comments', []).append({'name': 'LIBRARY_NAME', 'value': next(iter(names))})
 
 
 @measured_phase("magetab_file_projection")

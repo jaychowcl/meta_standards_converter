@@ -56,8 +56,9 @@ class MAGETabMetadataSource:
                 allowed_hosts=frozenset(allowed_hosts), allowed_schemes=frozenset({"https"})))
         self.parser = parser if parser is not None else AEParser()
 
-    def load(self, source, *, sdrf_sources=None):
-        return [self.parser.parse(self.fetcher.resolve(source, sdrf_sources=sdrf_sources))]
+    def load(self, source, *, sdrf_sources=None, recover_trailing_blanks=False):
+        options = {'recover_trailing_blanks': True} if recover_trailing_blanks else {}
+        return [self.parser.parse(self.fetcher.resolve(source, sdrf_sources=sdrf_sources), **options)]
 
     def metrics(self):
         return request_metrics(self.fetcher)
@@ -84,7 +85,7 @@ class NativeMetadataSource:
             raise ValueError('ArrayExpress fallback requires ENA')
         return self.source.resolve_arrayexpress(accession)
 
-    def load(self, accession, *, publications=True, evidence_dir=None):
+    def load(self, accession, *, publications=True, evidence_dir=None, selected_ids=None):
         from ..converters.archive_results import ArchiveImportResult, StudyImportOutcome, _load_native, native_failure
         from ..metadata.archive_diagnostics import consistency_issues
         result = ArchiveImportResult(str(accession))
@@ -107,7 +108,7 @@ class NativeMetadataSource:
             outcome = StudyImportOutcome(seed.study, seed.primary, "failed", issues=list(resolution.issues))
             result.studies.append(outcome)
             try:
-                package, issues = _load_native(self.source, self.parser, seed, _outcome=outcome, publications=publications)
+                package, issues = _load_native(self.source, self.parser, seed, _outcome=outcome, publications=publications, selected_ids=selected_ids)
                 outcome.issues.extend(issues)
                 outcome.issues.extend(consistency_issues(package.to_mapping()))
                 outcome.package = package

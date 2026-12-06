@@ -237,9 +237,11 @@ class MINiMLV1Migrator:
             if not isinstance(item, Mapping):
                 continue
             unbound = []
-            steps = cls._assay_steps(item.get("steps"), unbound=unbound)
+            steps = cls._assay_steps(item.get("steps"), unbound=unbound, source_row=item.get("row_index"))
             unbound_annotations.extend({
                 **deepcopy(annotation),
+                **({'row': item['row_index'] + 1} if isinstance(item.get('row_index'), int) else {}),
+                **({'column': annotation['column_index'] + 1} if isinstance(annotation.get('column_index'), int) else {}),
                 **{key: deepcopy(item[key]) for key in ('sdrf', 'row_index', 'sample_ref') if key in item},
             } for annotation in unbound)
             if item.get("sample_ref"):
@@ -257,7 +259,7 @@ class MINiMLV1Migrator:
             package.setdefault('extensions', {}).setdefault('magetab', {})['unbound_annotations'] = unbound_annotations
 
     @classmethod
-    def _assay_steps(cls, values: Any, *, unbound=None) -> list[dict[str, Any]]:
+    def _assay_steps(cls, values: Any, *, unbound=None, source_row=None) -> list[dict[str, Any]]:
         from .cells import has_cell_value
         result: list[dict[str, Any]] = []
         active_node = None
@@ -278,6 +280,19 @@ class MINiMLV1Migrator:
             "derived array data matrix file": "derived_array_data_matrix_file", "image file": "image_file",
         }
         entries = values if isinstance(values, list) else []
+
+        def blank_owner_cell(position, fields):
+            step = entries[position]
+            if source_row is None or step.get('column_index') is None:
+                return None
+            for i in range(position + 1, len(entries)):
+                other = entries[i]
+                if other.get('kind') != 'field' or str(other.get('header', '')).casefold() not in fields:
+                    break
+                if has_cell_value(other.get('value')):
+                    return [source_row + 1, step['column_index'] + 1]
+            return None
+
         for position, step in enumerate(entries):
             if not isinstance(step, Mapping):
                 continue
@@ -287,7 +302,8 @@ class MINiMLV1Migrator:
                 unbound_field = False
                 active_node = None
                 reference = str(step.get("value") or step.get("protocol_ref") or "").strip()
-                if not reference:
+                cell = blank_owner_cell(position, {'term source ref', 'term accession number'}) if not reference else None
+                if not reference and not cell:
                     current_application = None
                     last_named = None
                     last_ontology = None
@@ -296,6 +312,8 @@ class MINiMLV1Migrator:
                     "kind": "protocol_application",
                     "protocol_ref": reference,
                 }
+                if cell:
+                    current_application["source_cell"] = cell
                 for qualifier in ("term_source_ref", "term_accession_number"):
                     if step.get(qualifier):
                         current_application[qualifier] = str(step[qualifier])
@@ -310,8 +328,13 @@ class MINiMLV1Migrator:
                 unbound_field = False
                 label = str(step.get('name') or step.get('header') or '').strip().casefold()
                 node_kind = header_kinds.get(label)
-                if node_kind and has_cell_value(step.get('value')):
+                populated = has_cell_value(step.get('value'))
+                cell = (blank_owner_cell(position, {'technology type', 'array design ref'})
+                        if not populated and node_kind in {'assay', 'hybridization'} else None)
+                if node_kind and (populated or cell):
                     active_node = {'kind': node_kind, 'name': str(step['value'])}
+                    if cell:
+                        active_node['source_cell'] = cell
                     if node_kind == 'sample':
                         active_node['sample_ref'] = str(step['value'])
                     if step.get('link'):
@@ -385,7 +408,7 @@ class MINiMLV1Migrator:
                         unbound.append(deepcopy(dict(step)))
                     last_named = last_ontology = None
                     continue
-                if unbound is not None and not has_cell_value(step.get('unit')) and any(
+                if unbound is not None and 'unit' not in attribute and any(
                     has_cell_value(step.get(key)) for key in ('unit_term_source_ref', 'unit_term_accession_number')
                 ):
                     columns = {k:v for k,v in step.get('companion_columns', {}).items() if k.startswith('unit')}
@@ -415,6 +438,12 @@ class MINiMLV1Migrator:
                     target = comment_unit
                 if comment['name'] in {'msc_channel', 'msc_sample'} and active_node is not None:
                     target = active_node
+                if target is None and active_node is not None and active_node['kind'] in {'source', 'sample'}:
+                    if comment['name'].casefold() in {'ena_sample', 'biosd_sample', 'sample_characteristics', 'sample_source_name'}:
+                        preceding = next((entries[i] for i in range(position - 1, -1, -1)
+                                          if entries[i].get('kind') != 'comment'), {})
+                        if str(preceding.get('header', '')).casefold() in {'provider', 'description'}:
+                            target = active_node
                 if target is None:
                     if unbound is not None:
                         unbound.append(deepcopy(dict(step)))
@@ -496,7 +525,9 @@ class MINiMLV1Migrator:
             result["term_source_ref"] = item["term_source_ref"]
         if item.get("term_accession_number"):
             result["term_accession_number"] = item["term_accession_number"]
-        if has_cell_value(item.get("unit")):
+        has_unit = has_cell_value(item.get("unit")) or (item.get("unit_type") and any(
+            has_cell_value(item.get(k)) for k in ("unit_term_source_ref", "unit_term_accession_number")))
+        if has_unit:
             unit: dict[str, Any] = {"value": str(item["unit"])}
             if item.get("unit_term_source_ref"):
                 unit["term_source_ref"] = item["unit_term_source_ref"]
@@ -506,7 +537,7 @@ class MINiMLV1Migrator:
             if harmonized:
                 unit.update(harmonized.to_mapping())
             result["unit"] = unit
-        if has_cell_value(item.get("unit")) and item.get("unit_type"):
+        if has_unit and item.get("unit_type"):
             result["unit_type"] = str(item["unit_type"])
         if item.get("qualifier"):
             result["qualifier"] = str(item["qualifier"])

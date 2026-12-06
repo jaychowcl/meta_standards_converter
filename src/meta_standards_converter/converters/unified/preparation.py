@@ -17,7 +17,7 @@ from meta_standards_converter.conversion_logging import emit, count, stage, labe
 
 from meta_standards_converter.miniml import MINiMLCodec
 from meta_standards_converter.miniml.codec import MINiMLCompatibilityError
-from .contracts import Diagnostic
+from .contracts import Diagnostic, InputError
 
 
 def provider_of(package, fallback=None):
@@ -50,8 +50,14 @@ class MetadataPreparation:
         if len(providers) == 1:
             loaded.provider = providers.pop()
         from meta_standards_converter.metadata.retrieval_budget import _active, _budget_stage, _coverage, _coverage_issues
-        with _budget_stage('study_expansion'):
-            loaded = self.families.expand(loaded)
+        from ...miniml.native_selection import SCOPE, select_input
+        from ...miniml.selection import SAMPLE_SELECTION_EXTENSION_KEY
+        requested = self.context.input_options.get('selected_ids')
+        scoped = bool(requested) or any(SCOPE in p.extensions or SAMPLE_SELECTION_EXTENSION_KEY in p.extensions
+                                        for g in loaded.metadata.groups for p in g.packages)
+        if not scoped:
+            with _budget_stage('study_expansion'):
+                loaded = self.families.expand(loaded)
         from meta_standards_converter.metadata.geo_publications import _series_accessions
         self.available = {}
         for group in loaded.metadata.groups:
@@ -65,6 +71,11 @@ class MetadataPreparation:
         for group in loaded.metadata.groups:
             packages = []
             for package_index, package in enumerate(group.packages):
+                if scoped:
+                    try:
+                        package = select_input(package, requested)
+                    except ValueError as exc:
+                        raise InputError('invalid_selection', str(exc)) from exc
                 provider = provider_of(package, loaded.provider)
                 key = (hashlib.sha256(json.dumps(package.to_mapping(), sort_keys=True).encode()).hexdigest(),
                        provider, self.context.preparation_policy, available_key)
@@ -77,6 +88,9 @@ class MetadataPreparation:
                     prepared_result = self.cache[key]
                 prepared, records, diagnostics = prepared_result
                 fallback_records, fallback_diagnostics = self._fallback_history(package, original_requests)
+                if scoped and SCOPE in package.extensions and prepared is not package:
+                    from ...miniml.native_selection import enforce_scope
+                    prepared = enforce_scope(prepared, package.to_mapping()['extensions'][SCOPE])
                 prepared = _coverage(prepared, _active.get())
                 packages.append(prepared)
                 loaded.preparation.extend(dict(record, package_index=package_index, dataset_id=group.dataset_id)
@@ -265,7 +279,9 @@ class MetadataPreparation:
         from meta_standards_converter.metadata.archive_enrichment import merge_archive_metadata
         peer = "ena" if provider == "sra" else "sra"
         source = self.context.service(peer + "_source", lambda: NativeMetadataSource(peer, resource_profile=self.context.profile))
-        result = self.context.session.load(source, accession,
+        scope = package.extensions.get('msc_native_scope')
+        options = {'selected_ids': tuple(scope['requested_ids'])} if scope else {}
+        result = self.context.session.load(source, accession, **options,
             publications=self.context.preparation_policy.allows("publications"),
             evidence_dir=self.context.input_options.get("evidence_dir"))
         issues = [issue for outcome in result.studies for issue in outcome.issues]

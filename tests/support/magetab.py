@@ -26,8 +26,13 @@ def definition(name, description="20 ug RNA’s preparation", **kwargs):
 
 
 def parse(header, rows, **kwargs):
+    protocols = list(dict.fromkeys(row[i] for row in rows for i, label in enumerate(header)
+                                   if label == 'Protocol REF' and row[i]))
+    idf = 'Investigation Accession\tE-GEOD-1\nInvestigation Title\tExample\nSDRF File\tx.sdrf.txt\n'
+    if protocols:
+        idf += 'Protocol Name\t' + '\t'.join(protocols) + '\n'
     return AEParser().parse(MAGETabInput(
-        TextResource('x.idf.txt', 'Investigation Accession\tE-GEOD-1\nInvestigation Title\tExample\nSDRF File\tx.sdrf.txt\n', 'memory:idf'),
+        TextResource('x.idf.txt', idf, 'memory:idf'),
         (TextResource('x.sdrf.txt', '\n'.join('\t'.join(r) for r in [header, *rows]), 'memory:sdrf'),),
         'E-GEOD-1', 'accession', **kwargs,
     ))

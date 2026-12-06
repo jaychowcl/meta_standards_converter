@@ -314,7 +314,7 @@ class SRASource:
         return result
 
     @provider_boundary(provider='sra', operation='metadata_retrieval')
-    def fetch(self, seed, *, _on_core=None, publications=True):
+    def fetch(self, seed, *, _on_core=None, publications=True, selected_ids=None):
         records = StudyRecords(seed)
         ids, issues = self.search(f'{seed.study}[ACCN]')
         records.issues.extend(issues)
@@ -341,6 +341,16 @@ class SRASource:
             records.issues.append(f'{seed.study}: experiment inventory mismatch')
         if records.empty_search_provider:
             records.issues.append(f'{seed.study}: no public experiment records')
+        if selected_ids:
+            from .archive_support import scope_records
+            scope_records(records, selected_ids)
+            retained = {identifier(n) for root in records.xml for n in root.findall('.//EXPERIMENT') if identifier(n)}
+            if retained != observed:
+                ids = []
+                for batch in chunks(sorted(retained)):
+                    selected, warnings = self.search(' OR '.join(f'{accession}[ACCN]' for accession in batch))
+                    ids.extend(selected)
+                    records.issues.extend(warnings)
         self._pool_samples(records)
         if _on_core is not None: _on_core(records)
         from ..metadata.retrieval_budget import _budget_stage

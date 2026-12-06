@@ -102,9 +102,12 @@ class SDRFConstructor():
         operation.technology_scopes = tuple(scopes)
         return operation, summary
 
-    def prepare(self, handler, *, canonical_paths=None, preserve_order=False):
+    def prepare(self, handler, *, canonical_paths=None, preserve_order=False, curator=False):
         """Register protocols/audit once, then select the final graph before rendering."""
         from .renderer import SDRFRenderer
+        for scoped_handler in [handler, *getattr(handler, 'children', ())]:
+            if curator or getattr(scoped_handler, 'curator', False):
+                scoped_handler.curator = curator
         if canonical_paths:
             handler.preregister_protocols()
             from ..required_protocols import complete_canonical_protocols
@@ -125,7 +128,8 @@ class SDRFConstructor():
                 reconcile_generated_protocols(handler, paths)
             documents = {"study.sdrf.txt": paths}
         from ..export_files import exclude_derived_paths
-        documents = {name: exclude_derived_paths(values) for name, values in documents.items()}
+        if not curator:
+            documents = {name: exclude_derived_paths(values) for name, values in documents.items()}
         renderer = SDRFRenderer(preserve_order=preserve_order)
         self.last_sdrf_audit = handler.audit
         return SDRFExportPlan(tuple(SDRFDocumentPlan(name, values, renderer.plan_columns(values), preserve_order)

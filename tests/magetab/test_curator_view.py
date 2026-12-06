@@ -54,15 +54,20 @@ def test_curator_file_columns_are_compacted_by_run_and_occurrence(tmp_path):
     paired = parse(fields + inventory * 2, rows)
     detailed = export(paired, tmp_path, 'detailed')
     header, *reads = export(paired, tmp_path, 'curator')
-    assert all(label not in header for label in [*inventory, 'Comment[FASTQ_MD5]'])
+    assert all(label not in header for label in [*inventory[1:3], 'Comment[FASTQ_MD5]'])
+    names = [i for i, label in enumerate(header) if label == inventory[0]]
+    assert [[row[i] for i in names] for row in reads] == [['original1', 'original2']] * 2
     assert all(label in detailed[0] for label in inventory)
     assert {r[header.index('Comment[FASTQ_READ_INDEX]')] for r in reads} == {'1', '2'}
+    submitted_mates = [i for i, label in enumerate(header) if label == inventory[-1]]
+    assert [[row[i] for i in submitted_mates] for row in reads] == [['1', '2']] * 2
     different = deepcopy(rows)
     different.append(['s2', 'a2', 'SRR2', '', '', '', 'only.bam', 'ftp://reads/only.bam', 'bam', '', '', '', '', ''])
     for row in different[:2]:
         row[-4:] = ['index.fq', 's3://extra/index', 'fastq', 'I1']
     header, *reads = export(parse(fields + inventory * 2, different), tmp_path, 'curator')
-    assert not set(inventory[:3]).intersection(header)
+    assert not set(inventory[1:3]).intersection(header)
+    assert any('only.bam' in row for row in reads)
     assert any('I1' in r for r in reads)
     detail = export(parse(fields + inventory * 2, different), tmp_path, 'detailed')
     assert any('ftp://reads/only.bam' in r for r in detail)
@@ -133,14 +138,15 @@ def test_sequencing_handler_uses_the_same_curator_file_policy(tmp_path):
         assert [v for k, v in zip(header, row) if k == 'Comment[READ_INDEX]'] == ['1', '2']
 
 
-def test_every_populated_occurrence_of_the_16_listed_headers_is_hidden(tmp_path):
+def test_curator_preserves_unresolved_names_and_hides_other_file_detail(tmp_path):
     excluded = ['Comment[FASTQ_' + s + ']' for s in ('FORMAT', 'ROLE', 'BYTES', 'MD5')]
     excluded += [f'Comment[{prefix}_FILE_{s}]' for prefix in ('SUBMITTED', 'ARCHIVE')
                  for s in ('NAME', 'URI', 'FORMAT', 'ROLE', 'BYTES', 'MD5')]
     fields = ['Source Name', 'Scan Name', 'Comment[FASTQ_URI]', *(excluded * 2)]
     data = parse(fields, [['s', 'SRR1', 'ftp://reads/file.fq', *[str(i) for i in range(32)]]])
     header, row = export(data, tmp_path, 'curator')
-    assert not set(excluded).intersection(header)
+    assert set(excluded).intersection(header) == {'Comment[SUBMITTED_FILE_NAME]'}
+    assert header.count('Comment[SUBMITTED_FILE_NAME]') == 2
     assert row[header.index('Comment[FASTQ_URI]')] == 'ftp://reads/file.fq'
     header, row = export(data, tmp_path, 'detailed')
     assert all(header.count(label) == 2 for label in excluded)

@@ -76,10 +76,11 @@ def test_blank_and_external_protocol_references_are_compatible():
     blank = _parse_sdrf(["Source Name", "Protocol REF", "Sample Name"], ["s1", "", "x1"])
     assert [step["kind"] for step in blank["series"]["assay_paths"][0]["steps"]] == ["source", "sample"]
 
-    external = _parse_sdrf(["Source Name", "Protocol REF", "Sample Name"], ["s1", "EXTERNAL:P1", "x1"])
-    application = external["series"]["assay_paths"][0]["steps"][1]
-    assert application == {"kind": "protocol_application", "protocol_ref": "EXTERNAL:P1"}
-    assert any(issue.code == "external_protocol_reference" for issue in external.validate())
+    from meta_standards_converter.magetab.validation import MAGETabValidationError
+    with pytest.raises(MAGETabValidationError) as external:
+        _parse_sdrf(["Source Name", "Protocol REF", "Sample Name"], ["s1", "EXTERNAL:P1", "x1"])
+    assert external.value.detail['row'] == 2 and external.value.detail['column'] == 2
+    assert 'EXTERNAL:P1' in external.value.detail['reason']
 
 
 def test_repeated_sample_layers_remain_an_ordered_assay_path():

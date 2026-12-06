@@ -24,6 +24,12 @@ from meta_standards_converter.miniml import MINiMLV1Migrator, MINiMLPackage
 
 logger = logging.getLogger(__name__)
 
+_LEGACY_HEADERS = {
+    'labeledextract name': 'Labeled Extract Name', 'labelled extract name': 'Labeled Extract Name',
+    'arraydata file': 'Array Data File', 'arraydesign ref': 'Array Design REF',
+    'materialtype': 'Material Type', 'derivedarraydata file': 'Derived Array Data File',
+}
+
 MAGETAB_VERSION = "magetabv1.1"
 MAGETAB_SCHEMA_LOCATION = (
     "https://www.ebi.ac.uk/biostudies/misc/MAGE-TABv1.1_2011_07_28.pdf"
@@ -114,8 +120,10 @@ class AEParser:
     }
 
     @measured("parse")
-    def parse(self, source: MAGETabInput) -> MINiMLPackage:
+    def parse(self, source: MAGETabInput, *, recover_trailing_blanks=False) -> MINiMLPackage:
         self.warnings = []
+        self._row_repairs = []
+        self._header_aliases = []
         self._finding_study = source.idf.name
         self._protocol_projection_conflicts = set()
         self.file_catalogue = source.file_catalogue
@@ -149,9 +157,20 @@ class AEParser:
         source_sdrfs = []
 
         for resource in source.sdrfs:
-            table = self._table(resource.text, resource.name, rectangular=True)
+            table = self._table(resource.text, resource.name, rectangular=True, recover_trailing_blanks=recover_trailing_blanks,
+                                record_aliases=True)
             if len(table) < 2:
                 raise ValueError(f"MAGE-TAB SDRF {resource.name} has no data rows.")
+            declared = {name.strip() for name in self._values(idf, "Protocol Name")}
+            for column, label in enumerate(table[0]):
+                if normalized_label(label) == 'protocolref':
+                    for row_number, cells in enumerate(table[1:], 2):
+                        reference = cells[column].strip()
+                        if reference and reference not in declared:
+                            from .validation import MAGETabValidationError
+                            raise MAGETabValidationError(f'{resource.name} row {row_number} column {column + 1}: undeclared protocol {reference!r}',
+                                document='SDRF', filename=resource.name, row=row_number, column=column + 1,
+                                field=label, origin='input', reason=f'Protocol {reference!r} has no IDF declaration.')
             source_sdrfs.append((resource.name, table))
             self._map_sdrf(
                 resource.name,
@@ -244,11 +263,26 @@ class AEParser:
         }
         typed = MINiMLV1Migrator().migrate(package).package
         mapping = typed.to_mapping()
+        evidence = mapping.setdefault('extensions', {}).setdefault('magetab', {})
+        from .semantics import _canonical_idf_label
+        evidence['submitted_idf_headings'] = [_canonical_idf_label(row[0].strip()) for row in idf_rows]
+        evidence['empty_idf_headings'] = [_canonical_idf_label(row[0].strip()) for row in idf_rows
+                                          if not any(v.strip() for v in row[1:])]
+        sources = self._values(idf, 'Term Source Name')
+        files = self._values(idf, 'Term Source File')
+        versions = self._values(idf, 'Term Source Version')
+        evidence['term_source_order'] = [[name.strip(), files[i].strip() if i < len(files) else '',
+                                         versions[i].strip() if i < len(versions) else '']
+                                        for i, name in enumerate(sources)]
+        if self._header_aliases:
+            evidence['header_aliases'] = self._header_aliases
+        if self._row_repairs:
+            evidence['row_repairs'] = self._row_repairs
         for occurrence in mapping.get('extensions', {}).get('magetab', {}).get('unbound_annotations', []):
             self._warn(f"Unbound annotation {occurrence.get('header')} at {occurrence.get('sdrf')} "
-                       f"row {occurrence.get('row_index')}, column {occurrence.get('column_index')}; preserved without assigning it to another node.",
+                       f"row {occurrence.get('row')}, column {occurrence.get('column')}. The occurrence is available for review.",
                        field=occurrence.get('header') or "SDRF annotation",
-                       location=f"{occurrence.get('sdrf')} row {occurrence.get('row_index')}, column {occurrence.get('column_index')}")
+                       location=f"{occurrence.get('sdrf')} row {occurrence.get('row')}, column {occurrence.get('column')}")
         from meta_standards_converter.miniml import MINiMLCodec
         for sample in mapping.get("sample", []):
             for i, channel in enumerate(sample.get("channel", [])):
@@ -259,18 +293,29 @@ class AEParser:
         _normalization_comments(mapping, warn=self._warn)
         return MINiMLCodec().decode(mapping).package
 
-    def _table(self, text: str, name: str, rectangular: bool) -> list[list[str]]:
+    def _table(self, text: str, name: str, rectangular: bool, *, recover_trailing_blanks=False, record_aliases=False) -> list[list[str]]:
         rows = [row for row in csv.reader(io.StringIO(text), delimiter="\t") if row]
         if rectangular and rows:
             def canonical_header(label):
                 match = re.fullmatch(r"\s*(Comment|Characteristics|Factor\s*Value|Parameter\s*Value|Unit)\s*\[(.*?)\](.*)", label, re.I)
                 if not match:
-                    return label
+                    return _LEGACY_HEADERS.get(label.strip().casefold(), label)
                 kind = {'factorvalue': 'Factor Value', 'parametervalue': 'Parameter Value'}.get(normalized_label(match.group(1)), match.group(1).strip().title())
                 return f"{kind}[{match.group(2)}]{match.group(3)}"
-            rows[0] = [canonical_header(label) for label in rows[0]]
+            submitted = rows[0]
+            rows[0] = [canonical_header(label) for label in submitted]
+            if record_aliases:
+                self._header_aliases.extend(dict(document=name, column=i, submitted=old, canonical=new)
+                                            for i, (old, new) in enumerate(zip(submitted, rows[0]), 1) if old != new)
             width = len(rows[0])
+            complete = any(len(row) == width for row in rows[1:])
             for index, row in enumerate(rows[1:], start=2):
+                if recover_trailing_blanks and complete and self._optional_tail(rows[0], row):
+                    missing = width - len(row)
+                    self._row_repairs.append(dict(document=name, row=index, column=len(row) + 1, count=missing))
+                    self._warn(f'Restored {missing} trailing optional blank cells in {name} row {index}.',
+                               field=rows[0][len(row)], location=f'{name} row {index}, column {len(row) + 1}')
+                    row.extend([''] * missing)
                 if len(row) != width:
                     from .validation import MAGETabValidationError
                     raise MAGETabValidationError(
@@ -279,6 +324,24 @@ class AEParser:
                         reason=f"The row has {len(row)} cells for {width} columns."
                     )
         return rows
+
+    @staticmethod
+    def _optional_tail(header, row):
+        """Accept only an omitted suffix of whole optional factor groups after a verifiable boundary."""
+        if not row or len(row) >= len(header) or not row[-1].strip():
+            return False
+        tail = header[len(row):]
+        if not tail[0].startswith('Factor Value[') or not all(
+                h.startswith(('Factor Value[', 'Unit[')) or h in {'Unit', 'Term Source REF', 'Term Accession Number'}
+                for h in tail):
+            return False
+        anchor = header[len(row) - 1]
+        if anchor == 'Array Data File':
+            return bool(re.search(r'\.[A-Za-z0-9]{2,8}(?:\.gz)?$', row[-1]))
+        if anchor == 'Factor Value[compound]':
+            return row[-1].strip().casefold() in {'none', 'untreated'} and all(
+                h == 'Factor Value[dose]' for h in tail if h.startswith('Factor Value['))
+        return anchor in {'Assay Name', 'Hybridization Name'} and len(row) == 2 and header[0] == 'Source Name'
 
     def _idf_index(self, rows: list[list[str]]) -> dict[str, list[list[str]]]:
         result = {}

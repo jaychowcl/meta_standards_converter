@@ -104,12 +104,12 @@ class IDFConstructor():
         idf = self._move_experiment_description_after_title(rows=idf)
         return self._move_comment_rows_to_bottom(rows=idf)
 
-    def prefix_rows(self, data):
+    def prefix_rows(self, data, *, curator=False):
         idf = []
 
         idf.append(["MAGE-TAB Version", "1.1"])
         idf.extend(self._idf_investigations(data=data))
-        idf.extend(self._idf_experimental(data=data))
+        idf.extend(self._idf_experimental(data=data, curator=curator))
         idf.extend(self._idf_persons(data=data))
         # idf.extend(self._idf_qc_rep_norm(data=data))
         idf.extend(self._idf_dates(data=data))
@@ -328,7 +328,7 @@ class IDFConstructor():
             if isinstance(accession, str) and re.fullmatch(r"GSE\d+|E-[A-Z]+-\d+", accession)
         ))
 
-    def _idf_experimental(self, data: dict) -> list:
+    def _idf_experimental(self, data: dict, *, curator=False) -> list:
         """
         extracts experimental design and factors from miniml json to return list of lists as header as first element in lists
         """
@@ -368,7 +368,7 @@ class IDFConstructor():
         factor_names = (
             [item[0] for item in declared_factors]
             if declared_factors
-            else [] if geo or data.get("source", {}).get("format") in {"SRA", "ENA"}
+            else [] if curator or geo or data.get("source", {}).get("format") in {"SRA", "ENA"}
             else [
                 factors[tag_key]["name"]
                 for tag_key in factor_order

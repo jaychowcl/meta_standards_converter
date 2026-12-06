@@ -55,8 +55,8 @@ def test_library_conflicts_have_stable_full_evidence_and_run_encounter_order(has
     for run in ('SRR2','SRR1'):
         for field,old,new in values:
             path=f'/sample/SRS1/sra_run/{run}/{field}'
-            left={'provider':'SRA','accession':'SRP1','value':old}
-            right={'provider':'ArrayExpress','accession':'E-MTAB-1','value':new}
+            left={'provider':'SRA','accession':'SRP1','value':old,'source_field':path}
+            right={'provider':'ArrayExpress','accession':'E-MTAB-1','value':new,'source_field':path}
             records.append({'provider':'ArrayExpress','kind':'source_conflict','accession':'E-MTAB-1',
                 'metadata':{'field':field,'path':path,'statements':[left,right],
                             'selected':right,'reason':reason,'mode':'standard'}})
@@ -112,8 +112,8 @@ def test_curators_new_conflicts_keep_field_scope_order_and_imported_prefix(hash_
             for field in ('z_existing','a_existing')]
     for field,old,new in values:
         path=f'/sample/SRS1/sra_run/SRR1/{field}'
-        left={'provider':'SRA','accession':'SRP1','value':old}
-        right={'provider':'ArrayExpress','accession':'E-MTAB-1','value':new}
+        left={'provider':'SRA','accession':'SRP1','value':old,'source_field':path}
+        right={'provider':'ArrayExpress','accession':'E-MTAB-1','value':new,'source_field':path}
         records.append({'provider':'ArrayExpress','kind':'source_conflict','accession':'E-MTAB-1',
             'metadata':{'field':field,'path':path,'statements':[left,right],
                         'selected':left,'reason':reason,'mode':'curators'}})

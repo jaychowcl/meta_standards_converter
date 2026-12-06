@@ -127,6 +127,9 @@ def test_accession_defaults_and_partial_propagation(accession, provider, tmp_pat
 
         def load(self, value, **options):
             calls.append((self.name, value, options))
+            data = package(study='SRP1', sample='SAMN1')
+            if value.startswith(('SRR', 'ERR', 'DRR')):
+                data['sample'][0]['sra_run'] = [{'run':value}]
             return ArchiveImportResult(
                 value,
                 [
@@ -134,7 +137,7 @@ def test_accession_defaults_and_partial_propagation(accession, provider, tmp_pat
                         "SRP1",
                         "SRP1",
                         "partial",
-                        MINiMLCodec().decode(package()).package,
+                        MINiMLCodec().decode(data).package,
                         issues=["optional source unavailable"],
                     )
                 ],

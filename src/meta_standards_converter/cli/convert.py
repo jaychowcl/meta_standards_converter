@@ -76,6 +76,9 @@ def _parser(command="msc-convert", output_type=None, default_in_type=None, *, me
         ('remove-empty', 'Remove empty parsed GEO fields.'),
     ):
         _boolean(preparation, name, help)
+    preparation.add_argument('--select-id', dest='selected_ids', action='append', default=argparse.SUPPRESS,
+                             metavar='ID', help='Retain an explicit native sample or run identity (repeatable).')
+    _boolean(preparation, 'recover-trailing-blanks', 'Recover verified trailing optional factor groups in a deposited SDRF.')
     preparation.add_argument('--evidence-dir', default=argparse.SUPPRESS)
     preparation.add_argument('--sdrf-source', dest='sdrf_sources', action='append', default=argparse.SUPPRESS,
                              help="Supply a companion SDRF (repeatable). Local relative paths can identify a file in the current folder or beside the IDF.")

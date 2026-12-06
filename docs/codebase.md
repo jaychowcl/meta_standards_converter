@@ -881,6 +881,8 @@ directory; input-manifest paths retain the existing manifest-relative semantics.
 | `--remove-empty` | Remove empty parsed GEO fields. |
 | `--no-remove-empty` | Disable remove empty. |
 | `--evidence-dir` | Set evidence dir. |
+| `--select-id` | Select a native sample or run by verified identity. Repeat for a set. |
+| `--recover-trailing-blanks`, `--no-recover-trailing-blanks` | Admit verified trailing optional cells in an otherwise rectangular SDRF. |
 | `--sdrf-source` | Supply a companion SDRF. Repeat for multiple files. A local relative path can identify a file from the current folder or the IDF's folder. |
 | `--orientation` | Orientation of an input matrix. Choices: `auto`, `genes-by-observations`, `observations-by-genes`. |
 | `--aggregate` | Aggregate datasets within one logical metadata input. |
@@ -1100,13 +1102,10 @@ Raw processing still requires permission and references; matrix-combination rule
 
 | Format | `input_options` keys |
 | --- | --- |
-| geo_accession | `remove_empty` |
-| sra_accession | `evidence_dir` |
-| ena_accession | `evidence_dir` |
-| ae_accession | `sdrf_sources` |
-| magetab | `sdrf_sources` |
-| geo_xml | `remove_empty` |
-| geo_archive | `remove_empty` |
+| geo_accession, geo_xml, geo_archive | `remove_empty`, `selected_ids` |
+| sra_accession, ena_accession | `evidence_dir`, `selected_ids` |
+| sra_records, ena_records, sra_xml, ena_xml, json, miniml | `selected_ids` |
+| ae_accession, magetab | `sdrf_sources`, `recover_trailing_blanks` |
 | matrix | `orientation` |
 
 | Destination | `output_options` keys |
@@ -3232,7 +3231,7 @@ Sequencing behavior:
 - Bulk and plate sequencing paths emit one SDRF row per FASTQ URI, with duplicate sample/source metadata allowed across rows.
 - More than two FASTQs are preserved; shared sequencing uses additional read comments, while bulk and plate sequencing use additional rows.
 - When no SRA FASTQs exist, sequencing raw files from GEO supplementary/raw data can become read comments.
-- All MAGE-TAB exports exclude processed/derived files before column planning; raw reads remain FASTQ comments. JSON retains the original file inventory.
+- The curator view projects explicit derived files on their recorded owners. The detailed view excludes derived nodes before column planning. Raw reads retain their FASTQ comments.
 - GEO exports retain explicit annotations and omit inferred chemistry, technical replicate groups and spatial barcode presets. Technology detection still selects table structure.
 
 <a id="array-and-generic-handlers"></a>
@@ -3262,7 +3261,7 @@ Array behavior:
 - `Array Design REF` is taken from the sample platform accession and has nested `Term Source REF = ArrayExpress`.
 - `.tif` and `.tiff` files render as `Image File`.
 - `.cel`, `.gpr`, `.idat`, `.exp`, `.rpt`, `.cab`, and similar raw array files render as `Array Data File`.
-- Matrix and other derived files remain in JSON and are omitted from MAGE-TAB.
+- Matrix and other derived files remain in JSON and the source-preserving curator view.
 - Repeated raw files remain represented; derived-file exclusion preserves row multiplicity and independent row annotations.
 
 <a id="base-sdrf-handler"></a>
@@ -5946,6 +5945,14 @@ Native semantic helpers (internal implementation contracts):
 - `meta_standards_converter.magetab.native_file_selection.take_source_aliases` separates verified alternate source names while grouping acquisitions and restores their evidence on export.
 - `meta_standards_converter.magetab.native_file_selection.acquisition_layout` and `meta_standards_converter.magetab.native_file_selection.read_slot` identify the supplied layout and distinguish mates, lanes and index reads.
 - `meta_standards_converter.magetab.curator_view.uncovered_files` retains inventory files without a covered primary representation.
+- `meta_standards_converter.magetab.curator_view.curate_idf` retains submitted headings and ordered ontology declarations.
+- `meta_standards_converter.magetab.findings.curator_provenance` reports archive and converter contributions.
+- `meta_standards_converter.magetab.native_files.project_library_names` matches run library names to experiment and sample owners.
+- `meta_standards_converter.miniml.native_selection.is_run` and `meta_standards_converter.miniml.native_selection.sample_aliases` distinguish run and sample identifiers.
+- `meta_standards_converter.miniml.native_selection.supplied_scope` and `meta_standards_converter.miniml.native_selection.select_input` establish native membership.
+- `meta_standards_converter.miniml.native_selection.permitted_path` checks identified runs on an assay path.
+- `meta_standards_converter.miniml.native_selection.constrain_mapping` filters peer data. `meta_standards_converter.miniml.native_selection.enforce_scope` reapplies saved membership after enrichment.
+- `meta_standards_converter.sources.archive_support.scope_records` restricts archive records before member-level retrieval.
 - `meta_standards_converter.magetab.curator_view.curate_document` applies the curator view to aligned SDRF occurrences before globally empty column groups are removed.
 - `meta_standards_converter.magetab.curator_view.unclassified_file_comment` matches plain and platform-qualified fallback labels for both curator documents.
 - `meta_standards_converter.magetab.native_file_selection.source_annotations`
@@ -5955,7 +5962,7 @@ Native semantic helpers (internal implementation contracts):
 
 IDF people are selected through study/sample/protocol associations (including inline sample contacts); platform-only contacts and the explicitly identified GEO repository service contact are excluded. Legacy unscoped root people remain eligible. Export columns coalesce identical facts. A matching non-generic email or a reviewed package-local contributor reference can also join contacts when every member has compatible personal identifiers and contact details. Departments/laboratories and secondary emails remain visible; opaque facts, conflicting affiliations and source contributor occurrences are preserved. Protocol export recognizes the library-construction and treatment type aliases, but sparse definitions cannot choose between conflicting hardware, ontology or registered accessions. Definition consolidation never deletes distinct applications. In generated native material paths only, an exact compound extraction/library description reuses the single plain native library application bound to the same experiment and run. The generated Extract follows that application; authored procedure order, decorated applications, ambiguous bindings and authored material workflows are preserved. Both supplied type-specific definitions remain declared.
 
-Native read-file presentation selects one complete source set per explicitly matching acquisition: ArrayExpress, GEO, native generated, then submitted reads. Enrichment labels file records with `link.repository` and `link.source_accession`; these string fields identify the file record source, not a per-field provenance ledger. Legacy structured values remain opaque annotations and cannot participate in source ranking. Known missing locations or explicit mate/index/lane roles prevent preferred subsets from replacing complete alternatives. Saved records without origin retain a conservative unlabelled-set fallback. Different same-priority sources and genuinely different processing branches remain separate. The detailed view retains the run-wide archive inventory. The curator view compacts repeated inventories within the workflow, then excludes every occurrence of the 16 file-detail headers listed in the curator reference. Both operate on a detached export copy. See [SDRF views](curators-reference.md#magetab-curator-view).
+Native read-file presentation selects one complete source set per explicitly matching acquisition: ArrayExpress, GEO, native generated, then submitted reads. Enrichment labels file records with `link.repository` and `link.source_accession`; these string fields identify the file record source, not a per-field provenance ledger. Legacy structured values remain opaque annotations and cannot participate in source ranking. Known missing locations or explicit mate/index/lane roles prevent preferred subsets from replacing complete alternatives. Saved records without origin retain a conservative unlabelled-set fallback. Different same-priority sources and genuinely different processing branches remain separate. The detailed view retains the run-wide archive inventory. The curator view compacts repeated inventories within the workflow and retains submitted names whose same-run, same-mate file identity cannot be proven. Both operate on a detached export copy. See [SDRF views](curators-reference.md#magetab-curator-view).
 
 Sample-only results export as `SAMPLE_FILE_*` source-node comments, with aligned filename/URI/format/checksum fields and explicit upstream processing/input/context metadata. They are attached only where supplied biological-source facts agree. An independently described aliquot retains its own biological annotation row; no run is invented. Study files stay in IDF study comments. Globally empty optional file-field labels are omitted; all occurrences of any populated label remain aligned.
 
@@ -7472,13 +7479,11 @@ required structural protocol types/identifiers remain available. Source material
 and extract molecule are distinct, and protocol prose is preserved. Summary and
 overall design are joined with one space without added punctuation.
 
-All MAGE-TAB routes omit derived-file nodes/attributes and their owned file metadata,
-including generated native sample/study file comments. Raw reads, raw array data,
-images, independent factors and qualifiers, and row occurrences remain. Scientific
-annotations on an omitted file are moved to a retained assay or source carrier.
-Source-authored prose mentioning a filename remains intact. This projection only
-changes the private export view; x2json and saved canonical JSON retain every file.
-Canonical paths and fallback handlers receive the same policy before column planning.
+Curator renders submitted derived nodes, matrices and file annotations at their source owner.
+Detailed continues to omit derived-file nodes and their owned file metadata, including
+generated native sample/study file comments. It carries independent annotations forward
+to the retained assay or source. Both render from detached metadata.
+See [curator ownership and recovery](curators-reference.md#source-preserving-curator).
 
 During online GEO preparation, `meta_standards_converter.metadata.geo_array_files.candidates`
 selects unresolved text files owned by an Agilent array sample.
