@@ -278,7 +278,7 @@ def _ena_submitted_names(data):
             if not run.get('run'):
                 continue
             files = by_run[sample['iid'], run['run']].setdefault(run.get('experiment'), {})
-            for file in run.get('files') or run.get('fastq_files', []):
+            for file in [*run.get('files', []), *run.get('fastq_files', [])]:
                 name = file.get('filename')
                 # Packages from earlier versions retain the ENA submission role.
                 if name and (file.get('source_field') == 'submitted_ftp' or origin(file) == 'submitted'):

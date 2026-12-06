@@ -133,6 +133,22 @@ def test_older_ena_run_with_only_a_submitted_name_preserves_it():
     assert not any(h == "Comment[SUBMITTED_FILE_READ_INDEX]" for h in header)
 
 
+def test_ena_saved_run_merges_submitted_evidence_from_both_file_lists():
+    from tests.support.archive import package
+
+    data = package(layout="PAIRED")
+    data["source"]["format"] = "ENA"
+    run = data["sample"][0]["sra_run"][0]
+    shared = {"filename": "both.fq", "uri": "ftp://submit/both.fq", "role": "SUBMISSION_FILE"}
+    extra = {"filename": "second.fq", "uri": "ftp://submit/second.fq", "role": "SUBMISSION_FILE"}
+    run["files"] = [deepcopy(shared)]
+    run["fastq_files"] = [deepcopy(shared), extra]
+    doc = render(data, "miniml")
+    header, *rows = next(r[1] for r in doc if r[0] == "SDRF File")
+    positions = [i for i, h in enumerate(header) if h == "Comment[SUBMITTED_FILE_NAME]"]
+    assert [[r[i] for i in positions] for r in rows] == [["both.fq", "second.fq"]] * len(rows)
+
+
 def test_submitted_and_archive_uris_with_the_same_basename_remain_distinct():
     from tests.support.magetab import parse
 
